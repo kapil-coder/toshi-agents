@@ -316,6 +316,16 @@ const fails = []; const check = (ok, what) => { console.log((ok ? '  ✓ ' : '  
     await p.evaluate(() => { selectChat('linkedin-desk'); setTimeout(() => selectChat('investor-desk'), 200); }); await p.waitForTimeout(3000);
     await p.unroute('**/api/chat?agent=linkedin-desk');
     check((await p.textContent('#hname')) === 'Investor Desk' && !(await p.textContent('#msgs')).includes(liText) && (await p.locator('#side .agent.on').getAttribute('data-id')) === 'investor-desk', 'Fast bot switch: late answer of the old bot is ignored');
+    // v3.6 📊 report: bot sends CRM numbers, app builds the graphical report
+    await p.evaluate(() => fetch('/api/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ agent: 'investor-desk', message: 'metricstest' }) }).then(r => r.text()));
+    const mtx = await p.evaluate(() => fetch('/api/chat?agent=investor-desk').then(r => r.json()).then(d => d.messages.map(m => m.text).join('\n')));
+    check(mtx.includes('Metrics saved for the morning report'), 'METRICS+ line saved');
+    const rp = await p.evaluate(() => fetch('/api/report', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ kind: 'weekly' }) }).then(r => r.json()));
+    const rhtml = rp.file ? fs.readFileSync(path.join(tmp, rp.file), 'utf8') : '';
+    check(/Follow-ups on time/.test(rhtml) && rhtml.includes('82.5%') && rhtml.includes('58.3%') && rhtml.includes('4 hafton ka trend'), 'Report HTML: % tiles + weekly trend');
+    if (process.env.REPORT_SHOT) fs.copyFileSync(path.join(tmp, rp.file), process.env.REPORT_SHOT);
+    await p.evaluate(() => { document.getElementById('auto').hidden = true; selectChat('linkedin-desk'); }); await p.waitForTimeout(600); await p.evaluate(() => selectChat('mr-c')); await p.waitForTimeout(1200);
+    check((await p.textContent('#msgs')).includes('Weekly report') && (await p.locator('#msgs .fchip').count()) >= 1, 'Report note in Mr. C with Kholo chip');
     // v3.5 Mac offline: late run + skipped, ping URL check
     const bad = await p.evaluate(() => fetch('/api/settings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'hcPing', url: 'https://evil.example/x' }) }).then(r => r.status));
     check(bad === 400, 'Ping URL: only hc-ping.com accepted');

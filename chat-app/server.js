@@ -9,7 +9,7 @@ const path = require('path');
 const os = require('os');
 const { spawn, execFile } = require('child_process');
 
-const VERSION = 'v3.5 rev B';
+const VERSION = 'v3.6 rev A';
 const PORT = Number(process.env.PORT || 3737);
 const HOST = process.env.HOST || '127.0.0.1'; // local only; use Tailscale later for MacBook/iPhone
 const PROJECT = path.resolve(__dirname, '..');
@@ -236,7 +236,7 @@ function runClaude(agent, message, opts, onEvent) {
       if (ev.type === 'system' && ev.subtype === 'init' && Array.isArray(ev.tools)) learnConnectors(ev.tools);
       if (ev.type === 'assistant' && ev.message && Array.isArray(ev.message.content)) {
         for (const c of ev.message.content) {
-          if (c.type === 'text' && c.text.trim()) { const v = saveGuestApprovedLines(agent, saveSubmitLines(agent, saveScheduleLines(agent, saveMemoryLines(agent, c.text)), opts.guest), gApprove ? opts.guest : ''); if (v.trim()) { finalText.push(v); live.texts.push(v.slice(0, 1500)); if (live.texts.length > 40) live.texts.shift(); onEvent({ t: 'text', v }); } }
+          if (c.type === 'text' && c.text.trim()) { const v = saveMetricsLines(agent, saveGuestApprovedLines(agent, saveSubmitLines(agent, saveScheduleLines(agent, saveMemoryLines(agent, c.text)), opts.guest), gApprove ? opts.guest : ''), opts.guest); if (v.trim()) { finalText.push(v); live.texts.push(v.slice(0, 1500)); if (live.texts.length > 40) live.texts.shift(); onEvent({ t: 'text', v }); } }
           if (c.type === 'tool_use') { live.tool = toolLabel(c.name); onEvent({ t: 'tool', v: toolLabel(c.name) }); if (isSendCall(agent, c.name, c.input)) logSend(agent, c.name, c.input); }
         }
       }
@@ -458,9 +458,81 @@ async function uptimeTick() {
     if (r.ok) { if (!st.ok) { st.since = stamp(); notify('✅ ' + s.name + ' is back', s.name + ' is working again (' + st.at + ' IST).'); } st.ok = true; st.fails = 0; }
     else { st.fails++; if (st.ok && st.fails >= 2) { st.ok = false; st.since = stamp(); notify('🔴 ' + s.name + ' is DOWN', s.name + ' not answering since ' + st.at + ' IST (' + r.code + '). Prabhu work may stop: please check.'); } }
     uptimeState[s.url] = st;
+    const dk = nowIST().date; upDays[dk] = upDays[dk] || {}; const c = upDays[dk][s.url] = upDays[dk][s.url] || [0, 0]; c[0]++; if (r.ok) c[1]++; // v3.6 daily uptime %
   });
+  saveUpDays();
 }
 setInterval(uptimeTick, UPTIME_MS); setTimeout(uptimeTick, 15000);
+const UPDAYS_FILE = path.join(ICLOUD, 'reports', 'uptime-days.json');
+let upDays = (() => { try { return JSON.parse(fs.readFileSync(UPDAYS_FILE, 'utf8')); } catch { return {}; } })();
+function saveUpDays() { try { const keep = Object.keys(upDays).sort().slice(-60); upDays = Object.fromEntries(keep.map(k => [k, upDays[k]])); fs.mkdirSync(path.dirname(UPDAYS_FILE), { recursive: true }); fs.writeFileSync(UPDAYS_FILE, JSON.stringify(upDays)); } catch {} }
+
+// ---------- v3.6 📊 daily / weekly graphical report (% + change vs 7-day avg). CRM numbers come from a bot's "📊 METRICS+" line ----------
+const REPORT = require('./report');
+const METRICS_FILE = path.join(ICLOUD, 'reports', 'metrics.jsonl'), SNAP_FILE = path.join(ICLOUD, 'reports', 'snapshots.json');
+const METRIC_KEYS = ['followups_due', 'followups_ontime', 'quotes_total', 'quotes_sameday', 'feedback_open', 'feedback_done', 'leads_new'];
+function saveMetricsLines(agent, text, guest) {
+  return String(text).replace(/^[ \t>*-]*(?:📊\s*)?METRICS\+\s*:\s*(.+)$/gmi, (m, body) => {
+    if (guest) return m.replace(/METRICS\+/i, 'Metrics (guest, not saved)');
+    const k = {}; for (const part of body.split(/[|,;]/)) { const mm = /^\s*([a-z_]+)\s*=\s*(\d+(?:\.\d+)?)\s*$/i.exec(part); if (mm && METRIC_KEYS.includes(mm[1].toLowerCase())) k[mm[1].toLowerCase()] = Number(mm[2]); }
+    if (!Object.keys(k).length) return '⚠️ Metrics not saved (use key=number, e.g. followups_due=40 | followups_ontime=33): ' + body;
+    try { fs.mkdirSync(path.dirname(METRICS_FILE), { recursive: true }); fs.appendFileSync(METRICS_FILE, JSON.stringify({ at: Date.now(), t: stamp(), agent, k }) + '\n'); } catch {}
+    return '📊 Metrics saved for the morning report: ' + Object.entries(k).map(([a, b]) => a + '=' + b).join(', ');
+  });
+}
+const readSnaps = () => { try { return JSON.parse(fs.readFileSync(SNAP_FILE, 'utf8')); } catch { return []; } };
+const ddmmyyyy = d => d.split('-').reverse().join('-');
+function dayBefore(d) { return new Date(Date.parse(d + 'T12:00:00+05:30') - 864e5).toISOString().slice(0, 10); }
+function buildSnapshot(day) { // numbers for one IST day (normally yesterday)
+  const v = {}, notes = {}, raw = {};
+  // Toshi Bot runs
+  const use = readUsage(), rows = use.filter(r => r.d === day);
+  const err = rows.filter(r => r.err).length; v.tasks = REPORT.pct(rows.length - err, rows.length); if (rows.length) notes.tasks = (rows.length - err) + ' of ' + rows.length + ' runs';
+  const tok = r => (r.inTok || 0) + (r.outTok || 0), dayTok = rows.reduce((a, r) => a + tok(r), 0);
+  const prev = []; let d = day; for (let i = 0; i < 7; i++) { d = dayBefore(d); prev.push(use.filter(r => r.d === d).reduce((a, r) => a + tok(r), 0)); }
+  const pAvg = prev.filter(Boolean).length ? prev.reduce((a, b) => a + b, 0) / prev.filter(Boolean).length : 0;
+  v.claude = pAvg ? Math.round(dayTok * 100 / pAvg) : null; if (rows.length) notes.claude = rows.length + ' runs';
+  // schedules: on time vs late / skipped (from chat notes)
+  const key = ddmmyyyy(day).replace(/-/g, '/'); let onTime = 0, late = 0;
+  for (const id of [...listAgents().map(a => a.id), ...getGroups().map(g => g.id)]) for (const m of loadChat(id).messages || []) {
+    if (!String(m.at || '').startsWith(key)) continue; const t = String(m.text || '');
+    if (/^⏰ Scheduled /.test(t)) onTime++; else if (/^⏰ Late run/.test(t) || /^⏭ Skipped/.test(t)) late++;
+  }
+  v.sched = REPORT.pct(onTime, onTime + late); if (onTime + late) notes.sched = late ? late + ' late / skipped of ' + (onTime + late) : (onTime + late) + ' runs, all on time';
+  // uptime
+  const ud = upDays[day] || {}, crm = Object.values(ud); const n = crm.reduce((a, c) => a + c[0], 0), ok = crm.reduce((a, c) => a + c[1], 0);
+  v.crmUp = REPORT.pct(ok, n);
+  const from = Date.parse(day + 'T00:00:00+05:30'), to = from + 864e5;
+  const off = hb.spans.reduce((a, [x, y]) => a + Math.max(0, Math.min(y, to) - Math.max(x, from)), 0);
+  v.macUp = Math.round((1 - off / 864e5) * 1000) / 10; if (off) notes.macUp = 'offline ' + fmtDur(off);
+  // CRM numbers: newest METRICS line from the last 30 h
+  let crmAt = '';
+  try { const lines = fs.readFileSync(METRICS_FILE, 'utf8').trim().split('\n').map(l => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean).filter(x => Date.now() - x.at < 30 * 3600e3);
+    const last = lines.pop(); if (last) { Object.assign(raw, last.k); crmAt = last.t; } } catch {}
+  if (raw.followups_due !== undefined) { v.followups = REPORT.pct(raw.followups_ontime || 0, raw.followups_due); notes.followups = (raw.followups_ontime || 0) + ' of ' + raw.followups_due + ' due'; }
+  if (raw.quotes_total !== undefined) { v.quotes = REPORT.pct(raw.quotes_sameday || 0, raw.quotes_total); notes.quotes = (raw.quotes_sameday || 0) + ' of ' + raw.quotes_total + ' quotes'; }
+  if (raw.feedback_open !== undefined) { v.feedback = REPORT.pct(raw.feedback_done || 0, (raw.feedback_done || 0) + raw.feedback_open); notes.feedback = raw.feedback_open + ' open'; }
+  for (const t of REPORT.TILES) if (v[t.key] === undefined) v[t.key] = null;
+  return { d: day, label: ddmmyyyy(day), made: stamp(), v, notes, raw, crmAt };
+}
+function makeReport(kind) {
+  const day = dayBefore(nowIST().date), snaps = readSnaps().filter(x => x.d !== day), snap = buildSnapshot(day);
+  try { fs.mkdirSync(path.dirname(SNAP_FILE), { recursive: true }); fs.writeFileSync(SNAP_FILE, JSON.stringify(snaps.concat([snap]).slice(-70))); } catch {}
+  const dir = path.join(ICLOUD, 'shared', 'work', 'reports'); fs.mkdirSync(dir, { recursive: true });
+  const name = (kind === 'weekly' ? 'weekly-' : 'daily-') + day + '.html'; fs.writeFileSync(path.join(dir, name), REPORT.render(kind, snap, snaps));
+  const line = REPORT.summaryLine(snap, snaps), rel = 'icloud/shared/work/reports/' + name;
+  const c = loadChat('mr-c'); c.messages.push({ who: 'bot', text: (kind === 'weekly' ? '📅 Weekly report' : '🌅 Daily report') + ' · ' + snap.label + ' · ' + line + (snap.crmAt ? '' : ' · ⚠️ CRM numbers missing (Prabhu Bot METRICS run)') + '\n' + rel, at: stamp() }); c.unread = true; saveChat('mr-c', c);
+  notify('Toshi Bot: ' + (kind === 'weekly' ? 'weekly' : 'daily') + ' report ' + snap.label, line + ' — open Mr. C to see the graphs.');
+  return { file: rel, line };
+}
+function reportTick() {
+  const r = Object.assign({ on: true, time: '08:00' }, getSettings().report || {}); if (!r.on) return;
+  const n = nowIST(), tm = toMin(r.time); if (tm < 0 || n.min < tm || n.min >= tm + 10) return;
+  const st = readJSON(path.join(ICLOUD, 'reports', 'last.json'), {}); if (st.daily === n.date) return;
+  st.daily = n.date; try { fs.mkdirSync(path.join(ICLOUD, 'reports'), { recursive: true }); fs.writeFileSync(path.join(ICLOUD, 'reports', 'last.json'), JSON.stringify(st)); } catch {}
+  try { makeReport('daily'); if (n.dow === 1) makeReport('weekly'); } catch (e) { notify('Toshi Bot: report failed', String(e.message).slice(0, 120)); }
+}
+setInterval(reportTick, 60e3);
 
 // ---------- v3.3 📁 bot files open inside the app (artifact style) ----------
 const VIEW_EXT = /\.(html?|pdf|png|jpe?g|gif|webp|svg|xlsx|xlsm|xls|docx|doc|pptx|csv|md|txt|json)$/i;
@@ -868,7 +940,7 @@ const alerted = new Set();
 function recordUsage(agent, kind, ev) {
   const u = ev.usage || {};
   const row = { d: nowIST().date, t: stamp(), agent, kind, usd: Number(ev.total_cost_usd) || 0, turns: Number(ev.num_turns) || 0,
-    ms: Number(ev.duration_ms) || 0, inTok: (u.input_tokens || 0) + (u.cache_read_input_tokens || 0) + (u.cache_creation_input_tokens || 0), outTok: u.output_tokens || 0 };
+    ms: Number(ev.duration_ms) || 0, err: ev.is_error ? 1 : 0, inTok: (u.input_tokens || 0) + (u.cache_read_input_tokens || 0) + (u.cache_creation_input_tokens || 0), outTok: u.output_tokens || 0 };
   try { fs.appendFileSync(USAGE_FILE, JSON.stringify(row) + '\n'); } catch {}
   const today = readUsage().filter(r => r.d === row.d && r.agent === agent).length;
   const key = row.d + agent;
@@ -1271,6 +1343,9 @@ const server = http.createServer(async (req, res) => {
       if (url.searchParams.get('preview') && /\.(xlsx|xlsm|xls|docx|doc|pptx)$/i.test(full)) return officePreview(full, (e, pdf) => e ? json(res, 400, { error: e.message }) : send(pdf));
       return send(full);
     }
+    if (req.method === 'POST' && url.pathname === '/api/report') { // v3.6 owner only: make the report now
+      const b = await readBody(req); try { return json(res, 200, makeReport(b.kind === 'weekly' ? 'weekly' : 'daily')); } catch (e) { return json(res, 500, { error: e.message }); }
+    }
     if (req.method === 'POST' && url.pathname === '/api/guestapproval') { // v3.4 owner only (guests are refused by the gate)
       const b = await readBody(req); if (!validAgent(b.agent)) return json(res, 404, { error: 'Unknown agent' });
       const c = loadChat(b.agent), a = (c.approvals || []).find(x => x.id === b.id);
@@ -1636,6 +1711,7 @@ const server = http.createServer(async (req, res) => {
         }
         if (b.action === 'guestRemove') { s.guests = (s.guests || []).filter(g => g.id !== b.id); writeJSON(SETTINGS_FILE, s); return json(res, 200, { ok: true }); }
         if (b.action === 'guestApprove') { const g = (s.guests || []).find(g => g.id === b.id); if (g) g.canApprove = !g.canApprove; writeJSON(SETTINGS_FILE, s); return json(res, 200, { ok: true }); } // v3.4
+        if (b.action === 'report') { const t = String(b.time || '08:00'); if (toMin(t) < 0 || toMin(t) >= 1440) return json(res, 400, { error: 'Time like 08:00' }); s.report = { on: b.on !== false, time: t.padStart(5, '0') }; writeJSON(SETTINGS_FILE, s); return json(res, 200, { ok: true }); } // v3.6
         if (b.action === 'hcPing') { // v3.5 Healthchecks.io ping URL (stays in iCloud settings, never in git)
           const u = String(b.url || '').trim(); if (u && !/^https:\/\/(hc-ping\.com|hchk\.io)\/[A-Za-z0-9_\-\/]+$/.test(u)) return json(res, 400, { error: 'Paste the Ping URL from healthchecks.io (starts with https://hc-ping.com/)' });
           s.hcPing = u; writeJSON(SETTINGS_FILE, s); setTimeout(heartbeat, 300); return json(res, 200, { ok: true });

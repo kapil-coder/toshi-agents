@@ -13,7 +13,7 @@
 <meta name="theme-color" content="#16202f">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&family=Manrope:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap">
 <style>
-/* Toshi Bot Chat App v3.5 rev B (27-11-2026). Same look as the approved mock. */
+/* Toshi Bot Chat App v3.6 rev A (29-11-2026). Same look as the approved mock. */
 :root{
   --bg:#eef1f6; --surface:#ffffff; --surface-2:#f4f6fa; --line:#d9deea;
   --fg:#16202f; --muted:#5d6a80; --accent:#e58a1f; --accent-ink:#ffffff;
@@ -512,6 +512,10 @@ label:has(> input[type=checkbox]:checked){color:var(--fg)}
       <div class="f2"><div class="fld"><label for="gUntil">Until (dd-mm-yyyy, empty = no end)</label><input type="text" id="gUntil" placeholder="31-12-2026"></div>
         <div class="fld" style="align-content:end"><div class="btns"><button class="btn pri" id="gAdd" type="button">Save guest</button><span class="msg" id="gMsg"></span></div></div></div>
       <div class="note">Guest sees only the ticked bots (same chat as you, their name on each message). No Settings, Live, other bots; the bot never sends email/WhatsApp or changes CRM for a guest; only you approve Haan cards and ISA submits. "Can approve docs: ON" = their Haan counts for document changes; you get a 👥 note with 👍 Theek / ↩ Undo. Share the Mac mini with them in Tailscale (admin → Machines → … → Share).</div>
+      <h4 style="margin:10px 0 0">📊 Daily / weekly report</h4>
+      <div class="note">Graphical report with % and change vs 7-day average, in Mr. C's chat (Kholo) + phone note. Weekly every Monday. CRM numbers come from Prabhu Bot's "📊 METRICS+" line.</div>
+      <div class="btns"><label><input type="checkbox" id="repOn"> ON</label> <input type="text" id="repTime" size="5" value="08:00"> <button class="btn pri" id="repSave" type="button">Save</button>
+        <button class="btn" id="repNow" type="button">📊 Daily abhi banao</button><button class="btn" id="repWeek" type="button">📅 Weekly abhi</button><span class="msg" id="repMsg"></span></div>
       <h4 style="margin:10px 0 0">🟢 Uptime watch (Prabhu CRM)</h4>
       <div class="note">Every 15 min the Mac checks these sites (no Claude limit used). Down 2 checks in a row = phone alert; back = alert. One per line: Name | https://…</div>
       <div id="uptList"></div>
@@ -1528,6 +1532,7 @@ async function loadSettings() {
       top.append(ap, pz, rm); it.append(top); gl.append(it);
     }
   }
+  { const r = Object.assign({ on: true, time: '08:00' }, s.report || {}); $('repOn').checked = r.on; $('repTime').value = r.time; } // v3.6
   if (s.hbView) { // v3.5
     $('hcUrl').value = s.hcPing || ''; const h = s.hbView, sp = h.spans.slice(-3).reverse();
     $('hbNote').textContent = (h.netDown ? '🔴 Internet down now. ' : '') + (h.ping ? (h.lastPing ? '💓 Last ping ' + new Date(h.lastPing).toLocaleTimeString('en-GB', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit' }) + ' IST. ' : '💓 Ping not sent yet. ') : '⚠️ Mac offline alert not set (paste Ping URL below). ') +
@@ -1709,6 +1714,9 @@ function loadGroupList() {
 }
 $('groupAddBtn').onclick = () => { const v = $('newGroup').value.trim(); if (!v) { $('groupMsg').textContent = 'Write the group name.'; return; }
   post('/api/settings', { action: 'groupAdd', name: v }).then(() => { $('newGroup').value = ''; $('groupMsg').textContent = 'Added ✓'; return loadAgents().then(loadSettings); }).catch(e => { $('groupMsg').textContent = e.message; }); };
+$('repSave').onclick = () => post('/api/settings', { action: 'report', on: $('repOn').checked, time: $('repTime').value.trim() }).then(() => { $('repMsg').textContent = 'Saved ✓'; }).catch(e => { $('repMsg').textContent = e.message; }); // v3.6
+$('repNow').onclick = () => post('/api/report', { kind: 'daily' }).then(r => { $('repMsg').textContent = 'Done ✓ ' + r.line + ' (see Mr. C)'; }).catch(e => { $('repMsg').textContent = e.message; });
+$('repWeek').onclick = () => post('/api/report', { kind: 'weekly' }).then(r => { $('repMsg').textContent = 'Done ✓ ' + r.line + ' (see Mr. C)'; }).catch(e => { $('repMsg').textContent = e.message; });
 $('hcSave').onclick = () => post('/api/settings', { action: 'hcPing', url: $('hcUrl').value.trim() }).then(() => { $('hcMsg').textContent = 'Saved ✓'; setTimeout(loadSettings, 3000); }).catch(e => { $('hcMsg').textContent = e.message; }); // v3.5
 $('uptSave').onclick = () => post('/api/settings', { action: 'uptime', on: $('uptOn').checked, sites: $('uptSites').value }).then(() => { $('uptMsg').textContent = 'Saved ✓ (checking now)'; setTimeout(loadSettings, 4000); }).catch(e => { $('uptMsg').textContent = e.message; }); // v3.4
 $('gAdd').onclick = () => {
