@@ -35,7 +35,7 @@ fs.writeFileSync(path.join(tmp, 'icloud', 'app-settings.json'), JSON.stringify(f
 }
 const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'toshi-bin-')); fs.copyFileSync(path.join(ROOT, 'tests', 'fake-claude.sh'), path.join(bin, 'claude')); fs.chmodSync(path.join(bin, 'claude'), 0o755);
 const PORT = 3990 + Math.floor(Math.random() * 9);
-const srv = spawn('node', ['chat-app/server.js'], { cwd: tmp, env: { ...process.env, PORT: String(PORT), PATH: bin + ':' + process.env.PATH, HOME: tmp, TOSHI_WATCH_MS: '2000', TOSHI_UPTIME_MS: '2000', TOSHI_TEST_LOGIN: 'kapil@test.in' } });
+const srv = spawn('node', ['chat-app/server.js'], { cwd: tmp, env: { ...process.env, PORT: String(PORT), PATH: bin + ':' + process.env.PATH, HOME: tmp, TOSHI_WATCH_MS: '2000', TOSHI_UPTIME_MS: '2000', TOSHI_RETRY_MS: '1000', TOSHI_TEST_LOGIN: 'kapil@test.in' } });
 let srvErr = ''; srv.stderr.on('data', d => srvErr += d);
 const fails = []; const check = (ok, what) => { console.log((ok ? '  ✓ ' : '  ✗ ') + what); if (!ok) fails.push(what); };
 (async () => {
@@ -316,6 +316,27 @@ const fails = []; const check = (ok, what) => { console.log((ok ? '  ✓ ' : '  
     await p.evaluate(() => { selectChat('linkedin-desk'); setTimeout(() => selectChat('investor-desk'), 200); }); await p.waitForTimeout(3000);
     await p.unroute('**/api/chat?agent=linkedin-desk');
     check((await p.textContent('#hname')) === 'Investor Desk' && !(await p.textContent('#msgs')).includes(liText) && (await p.locator('#side .agent.on').getAttribute('data-id')) === 'investor-desk', 'Fast bot switch: late answer of the old bot is ignored');
+    // v3.7 failed scheduled run: red card + 🔁, network error auto-retries once
+    const api = (u, b) => p.evaluate(([u, b]) => fetch(u, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b) }).then(r => r.json()), [u, b]);
+    const schedIdOf = task => p.evaluate(t => fetch('/api/schedules').then(r => r.json()).then(l => (l.find(x => x.task === t) || {}).id), task);
+    await api('/api/schedules', { agent: 'investor-desk', times: '03:00', days: [], task: 'runfailtest' });
+    const rfId = await schedIdOf('runfailtest'); await api('/api/schedules', { action: 'update', id: rfId, times: '03:00', task: 'runfailtest', days: [], precheck: true });
+    check((await p.evaluate(id => fetch('/api/schedules').then(r => r.json()).then(l => l.find(x => x.id === id).precheck), rfId)) === true, 'Schedule pre-check switch saved');
+    await api('/api/schedules', { action: 'run', id: rfId }); await p.waitForTimeout(2500);
+    let fc = await p.evaluate(() => fetch('/api/chat?agent=investor-desk').then(r => r.json()));
+    const ff = (fc.fails || []).pop();
+    check(ff && ff.reason === 'LinkedIn login wall' && ff.status === 'new' && fc.messages.some(m => /^Stopped\.\n🔴 Run failed \[f:/.test(m.text)), 'RUN-FAILED: failed card saved (no auto-retry for login wall)');
+    await p.evaluate(() => { document.getElementById('auto').hidden = true; selectChat('investor-desk'); }); await p.waitForTimeout(1200);
+    check((await p.locator('#msgs .sfail .okb').count()) >= 1, 'Failed card shows 🔁 Dobara chalao');
+    await api('/api/runfail', { agent: 'investor-desk', id: ff.id, action: 'retry' }); await p.waitForTimeout(2500);
+    fc = await p.evaluate(() => fetch('/api/chat?agent=investor-desk').then(r => r.json()));
+    check(fc.fails.find(x => x.id === ff.id).status === 'rerun' && fc.messages.some(m => m.who === 'me' && /Dobara chalao \(Kapil\)/.test(m.text)), '🔁 Dobara chalao re-runs the task');
+    await api('/api/schedules', { agent: 'investor-desk', times: '03:10', days: [], task: 'netfailtest' });
+    await api('/api/schedules', { action: 'run', id: await schedIdOf('netfailtest') }); await p.waitForTimeout(8000);
+    fc = await p.evaluate(() => fetch('/api/chat?agent=investor-desk').then(r => r.json()));
+    check(fc.messages.some(m => m.who === 'me' && /Auto-retry/.test(m.text)), 'Network error: auto-retry runs once');
+    check(fc.messages.filter(m => m.who === 'me' && /Auto-retry/.test(m.text)).length === 1, 'Auto-retry only once');
+    await p.evaluate(() => selectChat('mr-c')); await p.waitForTimeout(600);
     // v3.6 📊 report: bot sends CRM numbers, app builds the graphical report
     await p.evaluate(() => fetch('/api/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ agent: 'investor-desk', message: 'metricstest' }) }).then(r => r.text()));
     const mtx = await p.evaluate(() => fetch('/api/chat?agent=investor-desk').then(r => r.json()).then(d => d.messages.map(m => m.text).join('\n')));

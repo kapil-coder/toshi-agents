@@ -1,4 +1,4 @@
-// Toshi Bot v3.6 rev A (29-11-2026): daily / weekly graphical report (% ratios, change vs 7-day average). No Claude used to build it.
+// Toshi Bot v3.7 rev A (29-11-2026): daily / weekly graphical report (% ratios, change vs 7-day average). No Claude used to build it.
 'use strict';
 
 // Tile definitions. good: which direction is good ('up' | 'down' | ''), warn/bad: thresholds in %.
@@ -8,6 +8,7 @@ const TILES = [
   { key: 'feedback', name: 'CRM feedback fixed', src: 'CRM', good: 'up', warn: 70, bad: 40 },
   { key: 'tasks', name: 'Bot tasks done / tried', src: 'Toshi Bot', good: 'up', warn: 90, bad: 75 },
   { key: 'sched', name: 'Schedules on time', src: 'Toshi Bot', good: 'up', warn: 90, bad: 75 },
+  { key: 'failed', name: 'Runs failed', src: 'Toshi Bot', good: 'down', warn: 1, bad: 2, count: true },
   { key: 'crmUp', name: 'Prabhu CRM uptime', src: 'Uptime', good: 'up', warn: 99, bad: 95 },
   { key: 'macUp', name: 'Mac mini online', src: 'Uptime', good: 'up', warn: 99, bad: 95 },
   { key: 'claude', name: 'Claude use vs 7-day avg', src: 'Usage', good: '', warn: 150, bad: 250, invert: true },
@@ -19,6 +20,7 @@ const avg = l => { const v = l.filter(x => typeof x === 'number'); return v.leng
 
 function status(t, v) {
   if (v === null || v === undefined) return 'none';
+  if (t.count) return v >= t.bad ? 'bad' : v >= t.warn ? 'warn' : 'ok';
   if (t.invert) return v >= t.bad ? 'bad' : v >= t.warn ? 'warn' : 'ok';
   return v < t.bad ? 'bad' : v < t.warn ? 'warn' : 'ok';
 }
@@ -40,10 +42,10 @@ function bars(values, max) {
 
 function render(kind, snap, history) {
   const rows = tileRows(snap, history);
-  const fmt = (t, v) => (v === null || v === undefined ? '—' : v + '%');
+  const fmt = (t, v) => (v === null || v === undefined ? '—' : t.count ? String(v) : v + '%');
   const tiles = rows.map(r => {
-    const d = r.delta === null ? '<span class="mut">new</span>' : '<span class="' + (r.better === null ? 'mut' : r.better ? 'up' : 'dn') + '">' + (r.delta >= 0 ? '▲ ' : '▼ ') + Math.abs(r.delta) + '% vs 7-din avg</span>';
-    const w = r.v === null || r.v === undefined ? 0 : Math.min(100, r.invert ? (r.v / 3) : r.v);
+    const d = r.delta === null ? '<span class="mut">new</span>' : '<span class="' + (r.better === null ? 'mut' : r.better ? 'up' : 'dn') + '">' + (r.delta >= 0 ? '▲ ' : '▼ ') + Math.abs(r.delta) + (r.count ? '' : '%') + ' vs 7-din avg</span>';
+    const w = r.v === null || r.v === undefined ? 0 : Math.min(100, r.count ? r.v * 25 : r.invert ? (r.v / 3) : r.v);
     return '<div class="tile ' + r.st + '"><div class="k">' + esc(r.name) + ' <small>' + esc(r.src) + '</small></div><div class="v">' + fmt(r, r.v) + '</div>' + d +
       '<div class="bar"><i style="width:' + w + '%"></i></div>' + (r.note ? '<div class="nt">' + esc(r.note) + '</div>' : '') + '</div>';
   }).join('');
@@ -55,7 +57,7 @@ function render(kind, snap, history) {
   let trend = '';
   if (kind === 'weekly') { // 4 weeks per tile, from the daily snapshots
     const weeks = [3, 2, 1, 0].map(w => history.concat([snap]).slice(-7 * (w + 1), w ? -7 * w : undefined));
-    trend = '<h2>4 hafton ka trend</h2><div class="tr">' + TILES.filter(t => !t.invert).map(t => '<div><div class="k">' + esc(t.name) + '</div>' + bars(weeks.map(wk => { const a = avg(wk.map(h => h.v[t.key])); return a === null ? null : Math.round(a); }), 100) + '</div>').join('') + '</div>';
+    trend = '<h2>4 hafton ka trend</h2><div class="tr">' + TILES.filter(t => !t.invert && !t.count).map(t => '<div><div class="k">' + esc(t.name) + '</div>' + bars(weeks.map(wk => { const a = avg(wk.map(h => h.v[t.key])); return a === null ? null : Math.round(a); }), 100) + '</div>').join('') + '</div>';
   }
   const title = kind === 'weekly' ? '📅 Weekly report · week to ' + snap.label : '🌅 Daily report · ' + snap.label;
   return '<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>' + esc(title) + '</title><style>' +
@@ -77,7 +79,7 @@ function render(kind, snap, history) {
 
 function summaryLine(snap, history) {
   const rows = tileRows(snap, history).filter(r => r.v !== null && r.v !== undefined);
-  const bad = rows.filter(r => r.st === 'bad').map(r => r.name + ' ' + r.v + '%');
+  const bad = rows.filter(r => r.st === 'bad').map(r => r.name + ' ' + r.v + (r.count ? '' : '%'));
   return bad.length ? '🔴 ' + bad.slice(0, 2).join(', ') : '✅ ' + rows.filter(r => r.st === 'ok').length + '/' + rows.length + ' green';
 }
 

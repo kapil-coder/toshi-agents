@@ -13,7 +13,7 @@
 <meta name="theme-color" content="#16202f">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&family=Manrope:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap">
 <style>
-/* Toshi Bot Chat App v3.6 rev A (29-11-2026). Same look as the approved mock. */
+/* Toshi Bot Chat App v3.7 rev A (29-11-2026). Same look as the approved mock. */
 :root{
   --bg:#eef1f6; --surface:#ffffff; --surface-2:#f4f6fa; --line:#d9deea;
   --fg:#16202f; --muted:#5d6a80; --accent:#e58a1f; --accent-ink:#ffffff;
@@ -116,6 +116,7 @@ mark.fm.cur{outline:2px solid #e0a92e;background:rgba(245,195,59,.9)}
 .m.livep{opacity:.85;border-style:dashed}
 .m .sreq{border-color:#e0a92e;background:rgba(224,169,46,.09)}
 .m .sgap{border-color:#6b4fb3;background:rgba(107,79,179,.08)}
+.m .sfail{border-color:#c9473f;background:rgba(201,71,63,.08)}
 .upt{display:flex;gap:8px;align-items:center;font-size:13px;padding:4px 0;border-top:1px solid var(--line)}.upt b{flex:1}
 .sbtns .okb{background:var(--accent);color:#fff;border-color:var(--accent);font-weight:600;padding:3px 12px}
 body.guest #liveBtn,body.guest #watch,body.guest #pinBtn,body.guest .panel,body.guest #livePanel,body.guest #sideAdd,body.guest #sideSet,body.guest #asearch,body.guest .side h4{display:none!important}
@@ -772,6 +773,7 @@ async function loadChat(pre) {
   serverBusy = !!d.busy && !busyAgents.has(cur);
   reqCache = Object.fromEntries((d.requests || []).map(r => [r.id, r]));
   gaCache = Object.fromEntries((d.approvals || []).map(r => [r.id, r])); // v3.4
+  failCache = Object.fromEntries((d.fails || []).map(r => [r.id, r])); // v3.7
   shown = { agent: cur, liveSig: liveSig(d), count: d.messages.length, pending: (d.pending || []).length, busy: !!d.busy, q: qSig(d) };
   showQueue(d.queue, (d.pending || []).length);
   fetch('/api/seen', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ agent: cur }) }).catch(() => {});
@@ -808,6 +810,8 @@ function addMsg(who, text, at, meta = {}) {
   if (reqIds.length) text = text.replace(/ \[r:[a-z0-9]+\]/g, '');
   const gaIds = who === 'bot' ? [...String(text).matchAll(/👥 .+? approved \[ga:([a-z0-9]+)\]/g)].map(m => m[1]) : []; // v3.4
   if (gaIds.length) text = text.replace(/ \[ga:[a-z0-9]+\]/g, '');
+  const failIds = who === 'bot' ? [...String(text).matchAll(/🔴 (?:Run|Pre-check) failed \[f:([a-z0-9]+)\]/g)].map(m => m[1]) : []; // v3.7
+  if (failIds.length) text = text.replace(/ \[f:[a-z0-9]+\]/g, '');
   const schedIds = who === 'bot' ? [...String(text).matchAll(/(?:⏰ Schedule saved|⏭ Skipped) \[s:([a-z0-9]+)\]/g)].map(m => m[1]) : [];
   const skipped = /^⏭ Skipped \[s:/.test(text); // v3.5
   if (schedIds.length) { text = text.replace(/ \[s:[a-z0-9]+\]/g, ''); }
@@ -834,6 +838,7 @@ function addMsg(who, text, at, meta = {}) {
   d.querySelectorAll('pre.cb').forEach(pre => { const raw = pre.textContent; const b = el('button', 'cbcopy', '📋 Copy'); b.type = 'button'; b.onclick = () => copyText(raw, b); pre.append(b); });
   for (const id of reqIds) d.append(submitCard(id)); // v2.9
   for (const id of gaIds) d.append(gaCard(id)); // v3.4
+  for (const id of failIds) d.append(failCard(id)); // v3.7
   for (const id of schedIds) { const c = el('div', 'scard'); c.append(el('b', null, skipped ? '⏭ Missed while offline · tap ▶ Run now if still needed' : '⏰ Schedule saved')); schedButtons(id, c, true); d.append(c); } // v2.7
   if (who === 'bot') { const fc = fileChips(text); if (fc) d.append(fc); } // v3.3 📄 Kholo
   if (who === 'bot' && meta.idx !== undefined) d.append(msgActions(d, text, meta));
@@ -1324,6 +1329,20 @@ function submitCard(id) {
   }
   return c;
 }
+// ---------- v3.7 failed run card (🔁 Dobara chalao / chhodo) ----------
+let failCache = {};
+function failCard(id) {
+  const c = el('div', 'scard sfail'); const r = failCache[id];
+  if (!r) { c.append(el('span', 'note', 'Run failed')); return c; }
+  const st = r.status === 'retrying' ? ' · 🔁 auto-retry at ' + (r.retryAt || '') : r.status === 'rerun' ? ' · 🔁 run again ' + (r.done || '') : r.status === 'dismissed' ? ' · chhoda ' + (r.done || '') : '';
+  c.append(el('b', null, (r.pre ? '🔴 Pre-check failed' : '🔴 Run failed') + (r.time ? ' · ' + r.time + ' schedule' : '') + ' · ' + r.at), el('div', 'note', r.reason + (r.fix ? ' · Fix: ' + r.fix : '') + st));
+  if ((r.status === 'new' || r.status === 'retrying') && !GUEST) {
+    const row = el('div', 'sbtns'); const ok = el('button', 'okb', r.pre ? '🔁 Check again' : '🔁 Dobara chalao'); const no = el('button', null, 'Theek hai, chhodo'); ok.type = no.type = 'button';
+    const act = a => post('/api/runfail', { agent: cur, id, action: a }).then(() => { r.status = a === 'retry' ? 'rerun' : 'dismissed'; r.done = 'now'; c.replaceWith(failCard(id)); if (a === 'retry') setTimeout(() => loadChat().catch(() => {}), 1500); }).catch(e => row.append(el('span', 'note', ' ' + e.message)));
+    ok.onclick = () => act('retry'); no.onclick = () => act('dismiss'); row.append(ok, no); c.append(row);
+  }
+  return c;
+}
 // ---------- v3.4 guest-approved change card (Kapil: 👍 Theek / ↩ Undo) ----------
 let gaCache = {};
 function gaCard(id) {
@@ -1359,10 +1378,11 @@ function schedEditor(sc, box) {
   const dd = el('div', 'dd'); DAYN.forEach((n, i) => { const l = el('label'); const c = el('input'); c.type = 'checkbox'; c.value = i; c.checked = !sc.days.length || sc.days.includes(i); l.append(c, document.createTextNode(' ' + n)); dd.append(l); });
   const tk = el('textarea'); tk.rows = 3; tk.value = sc.task;
   const lt = el('label'); const lc = el('input'); lc.type = 'checkbox'; lc.checked = sc.late !== false; lt.append(lc, document.createTextNode(' Late chalao agar chhoot jaaye (Mac offline, up to 6 h)')); // v3.5
+  const pt = el('label'); const pc = el('input'); pc.type = 'checkbox'; pc.checked = !!sc.precheck; pt.append(pc, document.createTextNode(' Pre-check 30 min pehle (login check, uses a little Claude limit)')); // v3.7
   const bt = el('div', 'sbtns'); const sv = el('button', null, 'Save'); sv.type = 'button'; const cn = el('button', null, 'Cancel'); cn.type = 'button'; const msg = el('span', 'note');
-  sv.onclick = () => { const days = [...dd.querySelectorAll('input:checked')].map(x => Number(x.value)); schedPost({ action: 'update', id: sc.id, times: tm.value, task: tk.value, late: lc.checked, days: days.length === 7 ? [] : days }).then(() => { msg.textContent = 'Saved ✓'; loadSched().catch(() => {}); setTimeout(() => f.remove(), 600); }).catch(e => { msg.textContent = e.message; }); };
+  sv.onclick = () => { const days = [...dd.querySelectorAll('input:checked')].map(x => Number(x.value)); schedPost({ action: 'update', id: sc.id, times: tm.value, task: tk.value, late: lc.checked, precheck: pc.checked, days: days.length === 7 ? [] : days }).then(() => { msg.textContent = 'Saved ✓'; loadSched().catch(() => {}); setTimeout(() => f.remove(), 600); }).catch(e => { msg.textContent = e.message; }); };
   cn.onclick = () => f.remove(); bt.append(sv, cn, msg);
-  f.append(el('span', null, 'Times (IST)'), tm, dd, el('span', null, 'Task'), tk, lt, bt); box.append(f);
+  f.append(el('span', null, 'Times (IST)'), tm, dd, el('span', null, 'Task'), tk, lt, pt, bt); box.append(f);
 }
 function renderBotSched(list) {
   const box = $('botSched'); if (!box) return; box.replaceChildren();
@@ -1371,7 +1391,7 @@ function renderBotSched(list) {
   if (!mine.length) box.append(el('div', 'note', 'None. Tell the bot e.g. "roz 9:30 par …" and it makes one.'));
   for (const sc of mine) {
     const r = el('div', 'bs' + (sc.enabled ? '' : ' off')); const t = el('div', 't');
-    t.append(el('b', null, sc.times.join(' ')), el('span', null, (sc.enabled ? (sc.days.length ? daysText(sc.days) : 'Daily') : 'Paused') + (sc.late === false ? ' · no late run' : '')));
+    t.append(el('b', null, sc.times.join(' ')), el('span', null, (sc.enabled ? (sc.days.length ? daysText(sc.days) : 'Daily') : 'Paused') + (sc.late === false ? ' · no late run' : '') + (sc.precheck ? ' · 🔎 pre-check' : '')));
     r.append(t, el('small', null, sc.task)); schedButtons(sc.id, r, false); box.append(r);
   }
   const nb = el('div', 'sbtns'); const add = el('button', null, '+ New schedule'); add.type = 'button'; add.onclick = () => openAuto('sched'); nb.append(add); box.append(nb);

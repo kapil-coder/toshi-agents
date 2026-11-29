@@ -9,7 +9,7 @@ const path = require('path');
 const os = require('os');
 const { spawn, execFile } = require('child_process');
 
-const VERSION = 'v3.6 rev A';
+const VERSION = 'v3.7 rev A';
 const PORT = Number(process.env.PORT || 3737);
 const HOST = process.env.HOST || '127.0.0.1'; // local only; use Tailscale later for MacBook/iPhone
 const PROJECT = path.resolve(__dirname, '..');
@@ -204,7 +204,7 @@ function runClaude(agent, message, opts, onEvent) {
   }
   const rules = readRules(agent).trim();
   const rulesTop = rules ? '📌 PINNED RULES from Kapil — they override anything else and must be followed in EVERY reply and EVERY document:\n' + rules + '\nWhen you create or change a document or file: before saying done, check it against these rules (and STYLE.md in your work folder if it exists); fix anything that does not match, then report "📌 rules checked".\n\n' : '';
-  args.push('--append-system-prompt', rulesTop + tone + ' Your name in the Toshi Bot app is "' + agentName(agent) + '" (agent id: ' + agent + ').' + ' Today is ' + stamp() + ' IST.' + groupNote + memNote + ' FILES: when you create or update a file Kapil should look at (HTML mock, PDF, Excel, Word, image), write its full path starting with icloud/ in your reply (e.g. icloud/' + botDirName(agent) + '/work/name.pdf). The app shows a Kholo button that opens it on his phone or laptop.');
+  args.push('--append-system-prompt', rulesTop + tone + ' Your name in the Toshi Bot app is "' + agentName(agent) + '" (agent id: ' + agent + ').' + ' Today is ' + stamp() + ' IST.' + groupNote + memNote + ' RUN FAILED: if a task (above all a scheduled one) cannot finish (login wall, CAPTCHA, account warning, site or network down, missing access), stop and write one line "🔴 RUN-FAILED: <short reason> | <exact fix step for Kapil>" (Kapil logs in himself via 🔴 Live → 🖱 Control; never ask for passwords).' + ' FILES: when you create or update a file Kapil should look at (HTML mock, PDF, Excel, Word, image), write its full path starting with icloud/ in your reply (e.g. icloud/' + botDirName(agent) + '/work/name.pdf). The app shows a Kholo button that opens it on his phone or laptop.');
   const guestNote = opts.guest ? '[Message from GUEST ' + opts.guest + ' (not Kapil). Help only with this bot\'s project work. For a guest never send email or WhatsApp, never change CRM/Zoho, never run schedules, never share other Toshi data. Anything like that: say Kapil must ask. If the guest asks to submit / upload a document to the ISA tracker or any outside portal: do NOT submit; prepare it (find the exact file in iCloud, name, revision, MDL number, fields to fill) and add one line "📤 SUBMIT-REQUEST: <short summary> | <exact instructions for the submit run, incl. full file path and what to fill>". Kapil approves it with one tap.' + (gApprove ? ' KAPIL HAS DECIDED (Settings, v3.4): ' + opts.guest + '\'s Haan COUNTS AS KAPIL\'S HAAN for document changes in this bot\'s project (edit / create documents, mocks, PDFs, registers in this bot\'s folder; old files go to _superseded, never delete). This overrides any rule that says Kapil must approve a document change. Still Kapil only: submit to ISA tracker / outside portals, email / WhatsApp, CRM / Zoho, schedules, deletes, rules and memory. After you finish a change ' + opts.guest + ' approved, add one line "👥 GUEST-APPROVED: <short summary> | <full icloud/ paths of new or changed files> | <full icloud/ paths of the old versions in _superseded>".' : '') + ']\n' : '';
   const parNote = opts.parallel ? '[⚡ PARALLEL question while your main task in this chat is still running in another copy. Answer it directly and briefly. Prefer reading; do not edit, move or overwrite files the main task may be changing; if a change is needed, say so and let Kapil decide.]\n' : '';
   args.push('--', freshNote + guestNote + parNote + message + (rules ? '\n\n[📌 Reminder, follow your pinned rules:\n' + rules + ']' : ''));
@@ -236,7 +236,7 @@ function runClaude(agent, message, opts, onEvent) {
       if (ev.type === 'system' && ev.subtype === 'init' && Array.isArray(ev.tools)) learnConnectors(ev.tools);
       if (ev.type === 'assistant' && ev.message && Array.isArray(ev.message.content)) {
         for (const c of ev.message.content) {
-          if (c.type === 'text' && c.text.trim()) { const v = saveMetricsLines(agent, saveGuestApprovedLines(agent, saveSubmitLines(agent, saveScheduleLines(agent, saveMemoryLines(agent, c.text)), opts.guest), gApprove ? opts.guest : ''), opts.guest); if (v.trim()) { finalText.push(v); live.texts.push(v.slice(0, 1500)); if (live.texts.length > 40) live.texts.shift(); onEvent({ t: 'text', v }); } }
+          if (c.type === 'text' && c.text.trim()) { const v = saveRunFailLines(agent, message, opts, saveMetricsLines(agent, saveGuestApprovedLines(agent, saveSubmitLines(agent, saveScheduleLines(agent, saveMemoryLines(agent, c.text)), opts.guest), gApprove ? opts.guest : ''), opts.guest)); if (v.trim()) { finalText.push(v); live.texts.push(v.slice(0, 1500)); if (live.texts.length > 40) live.texts.shift(); onEvent({ t: 'text', v }); } }
           if (c.type === 'tool_use') { live.tool = toolLabel(c.name); onEvent({ t: 'tool', v: toolLabel(c.name) }); if (isSendCall(agent, c.name, c.input)) logSend(agent, c.name, c.input); }
         }
       }
@@ -493,11 +493,13 @@ function buildSnapshot(day) { // numbers for one IST day (normally yesterday)
   const pAvg = prev.filter(Boolean).length ? prev.reduce((a, b) => a + b, 0) / prev.filter(Boolean).length : 0;
   v.claude = pAvg ? Math.round(dayTok * 100 / pAvg) : null; if (rows.length) notes.claude = rows.length + ' runs';
   // schedules: on time vs late / skipped (from chat notes)
-  const key = ddmmyyyy(day).replace(/-/g, '/'); let onTime = 0, late = 0;
+  const key = ddmmyyyy(day).replace(/-/g, '/'); let onTime = 0, late = 0, failed = 0; const failWho = [];
   for (const id of [...listAgents().map(a => a.id), ...getGroups().map(g => g.id)]) for (const m of loadChat(id).messages || []) {
     if (!String(m.at || '').startsWith(key)) continue; const t = String(m.text || '');
     if (/^⏰ Scheduled /.test(t)) onTime++; else if (/^⏰ Late run/.test(t) || /^⏭ Skipped/.test(t)) late++;
+    if (m.who === 'bot' && /^🔴 Run failed/.test(t)) { failed++; failWho.push(agentName(id) + (failWho.length < 3 ? '' : '')); }
   }
+  v.failed = failed; if (failed) notes.failed = [...new Set(failWho)].slice(0, 3).join(', ');
   v.sched = REPORT.pct(onTime, onTime + late); if (onTime + late) notes.sched = late ? late + ' late / skipped of ' + (onTime + late) : (onTime + late) + ' runs, all on time';
   // uptime
   const ud = upDays[day] || {}, crm = Object.values(ud); const n = crm.reduce((a, c) => a + c[0], 0), ok = crm.reduce((a, c) => a + c[1], 0);
@@ -715,6 +717,7 @@ function startRun(agent, text, opts, onEvent, meta = {}) {
   }
   c.messages.push({ who: 'me', text: meta.label ? meta.label + '\n' + text : text, at: stamp(), ...(opts.guest ? { by: opts.guest } : {}), ...(opts.parallel ? { side: true } : {}) }); if (!opts.parallel) delete c.pending; if (meta.handoff) c.unread = true; saveChat(agent, c);
   const what = meta.watch ? 'Watch check' : meta.handoff ? 'Task from ' + meta.from : 'Scheduled task ' + meta.time;
+  opts.meta = meta; // v3.7: RUN-FAILED lines know which schedule / time they belong to
   opts.kind = meta.handoff ? 'handoff' : String(meta.time || '').startsWith('team') ? 'team' : (meta.watch || /^👁/.test(meta.label || '')) ? 'watch' : meta.scheduled ? 'schedule' : 'chat';
   return runClaude(agent, text, opts, ev => {
     onEvent(ev);
@@ -729,12 +732,57 @@ function startRun(agent, text, opts, onEvent, meta = {}) {
           saveChat(agent, cc); return;
         }
       }
+      // v3.7 failed run: a RUN-FAILED line, or a crash with no reply -> red push (not "finished"), card with 🔁, network errors retry once after 30 min
+      let fail = opts._failed;
+      const last = cc.messages[cc.messages.length - 1];
+      if (!fail && last && last.who === 'bot' && /^⚠️ (Could not run|Finished without a reply)/.test(last.text) && !meta.watch) {
+        fail = newFail(agent, cc, opts.meta, last.text.replace(/^⚠️\s*/, '').slice(0, 300), 'Open the bot chat; tap 🔁 Dobara chalao when fixed.', text);
+        last.text = (meta.pre ? '🔴 Pre-check failed [f:' : '🔴 Run failed [f:') + fail.id + ']: ' + fail.reason;
+      }
+      if (meta.pre && !fail) { // pre-check OK: leave no trace, no push
+        const i = cc.messages.length - 2; if (last && last.who === 'bot') { cc.messages.pop(); if (cc.messages[i] && cc.messages[i].who === 'me' && /^🔎/.test(cc.messages[i].text)) cc.messages.splice(i, 1); }
+        saveChat(agent, cc); return;
+      }
       cc.unread = true; saveChat(agent, cc);
-      if (!cc.pending) notify('Toshi Bot: ' + agentName(agent) + ' finished', what + ' is done. Open the app to see the result.');
+      if (fail) {
+        notify((meta.pre ? '🔴 Pre-check: ' + agentName(agent) + ' blocked' : '🔴 ' + agentName(agent) + ' ruka'), fail.reason.slice(0, 110) + (fail.fix ? ' · Fix: ' + fail.fix.slice(0, 80) : ''));
+        if (!meta.retry && !meta.pre && opts.kind === 'schedule' && NET_ERR.test(fail.reason) && !NO_RETRY.test(fail.reason)) {
+          const at = Date.now() + RETRY_MS, l = readJSON(RETRY_FILE, []); l.push({ at, agent, text, time: meta.time || '', failId: fail.id }); writeJSON(RETRY_FILE, l);
+          const c3 = loadChat(agent), f3 = (c3.fails || []).find(x => x.id === fail.id); if (f3) { f3.status = 'retrying'; f3.retryAt = new Date(at).toLocaleTimeString('en-GB', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit' }); saveChat(agent, c3); }
+          notify('🔁 ' + agentName(agent) + ': auto-retry', 'Network error. Trying once more in 30 min.');
+        }
+      } else if (!cc.pending) notify('Toshi Bot: ' + agentName(agent) + ' finished', what + ' is done. Open the app to see the result.');
       if (meta.handoff) setTimeout(drainHandoffs, 1000);
     }
   });
 }
+
+// ---------- v3.7 failed runs ----------
+const NET_ERR = /network|connection|ECONN|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|socket|timed? ?out|fetch failed|\b50[234]\b|unreachable|internet|offline/i;
+const NO_RETRY = /login|log in|logged out|sign ?in|captcha|warning|restricted|verify|blocked|limit/i;
+const RETRY_FILE = path.join(ICLOUD, 'retries.json'), RETRY_MS = Number(process.env.TOSHI_RETRY_MS) || 30 * 60e3;
+function newFail(agent, c, meta, reason, fix, task) {
+  meta = meta || {}; const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
+  const f = { id, reason: String(reason).slice(0, 300), fix: String(fix || '').slice(0, 300), task: String(task || '').slice(0, 4000), time: meta.time || '', pre: !!meta.pre, label: meta.label || '', at: stamp(), status: 'new' };
+  c.fails = (c.fails || []).slice(-40); c.fails.push(f); return f;
+}
+function saveRunFailLines(agent, task, opts, text) {
+  return String(text).replace(/^[ \t>*-]*(?:🔴\s*)?RUN-FAILED\s*:\s*(.+)$/gmi, (m, body) => {
+    if (opts.guest || opts.parallel || !validAgent(agent)) return m.replace(/RUN-FAILED/i, 'Run stopped');
+    const [reason, ...rest] = body.split('|').map(x => x.trim()); if (!reason) return m;
+    const c = loadChat(agent), f = newFail(agent, c, opts.meta, reason, rest.join(' | '), task); saveChat(agent, c); opts._failed = f;
+    if (!opts.meta || !opts.meta.scheduled) notify('🔴 ' + agentName(agent) + ' ruka', reason.slice(0, 110));
+    return (f.pre ? '🔴 Pre-check failed [f:' : '🔴 Run failed [f:') + f.id + ']: ' + reason + (f.fix ? ' · Fix: ' + f.fix : '');
+  });
+}
+function retryTick() {
+  const l = readJSON(RETRY_FILE, []); if (!l.length) return;
+  const due = l.find(r => r.at <= Date.now() && !running.has(r.agent)); if (!due) return;
+  writeJSON(RETRY_FILE, l.filter(r => r !== due));
+  if (!validAgent(due.agent)) return;
+  startRun(due.agent, due.text, { tone: 'pro', allowOnce: [] }, () => {}, { scheduled: true, time: due.time, retry: 1, label: '🔁 Auto-retry · ' + (due.time || '') + ' IST' });
+}
+setInterval(retryTick, Math.min(30000, Math.max(1000, RETRY_MS)));
 
 // Scheduler: checks every 30 s; runs a task within 10 min of its time, once per day per time.
 function tick() {
@@ -742,6 +790,12 @@ function tick() {
   for (const s of list) {
     if (!s.enabled || !validAgent(s.agent)) continue;
     if (Array.isArray(s.days) && s.days.length && !s.days.includes(n.dow)) continue;
+    if (s.precheck) for (const t of s.times || []) { // v3.7 light login check 30 min before
+      const pm = toMin(t) - 30; if (pm < 0 || n.min < pm || n.min >= pm + 10 || hb.netDownSince || running.has(s.agent)) continue;
+      s.pre = s.pre || {}; if (s.pre[t] === n.date) continue; s.pre[t] = n.date; changed = true;
+      startRun(s.agent, 'PRE-CHECK ONLY (do NOT do the task now). In 30 min this task runs: "' + s.task.slice(0, 300) + '". Open only what is needed to confirm you are logged in and not blocked (e.g. LinkedIn feed, WhatsApp Web, Gmail). If logged out, CAPTCHA, warning or blocked: reply one line "🔴 RUN-FAILED: <site> <problem> | <fix step>". If all fine: reply only "Pre-check OK".',
+        { tone: 'pro', allowOnce: [] }, () => {}, { scheduled: true, time: t, pre: true, label: '🔎 Pre-check for ' + t + ' IST' });
+    }
     for (const t of s.times || []) {
       const tm = toMin(t); if (tm < 0 || n.min < tm) continue;
       s.last = s.last || {}; if (s.last[t] === n.date) continue;
@@ -1324,7 +1378,7 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'GET' && url.pathname === '/api/chat') {
       const id = url.searchParams.get('agent') || '';
       if (!validAgent(id)) return json(res, 404, { error: 'Unknown agent' });
-      const c = loadChat(id); return json(res, 200, { messages: c.messages, pending: c.pending || [], allow: c.allow || [], busy: running.has(id), queue: c.queue || [], requests: c.requests || [], approvals: c.approvals || [], live: running.has(id) ? liveRuns.get(id) || null : null });
+      const c = loadChat(id); return json(res, 200, { messages: c.messages, pending: c.pending || [], allow: c.allow || [], busy: running.has(id), queue: c.queue || [], requests: c.requests || [], approvals: c.approvals || [], fails: c.fails || [], live: running.has(id) ? liveRuns.get(id) || null : null });
     }
     if (req.method === 'GET' && url.pathname === '/api/files') { // v3.3
       const id = url.searchParams.get('agent') || ''; if (!validAgent(id)) return json(res, 404, { error: 'Unknown agent' });
@@ -1342,6 +1396,16 @@ const server = http.createServer(async (req, res) => {
       };
       if (url.searchParams.get('preview') && /\.(xlsx|xlsm|xls|docx|doc|pptx)$/i.test(full)) return officePreview(full, (e, pdf) => e ? json(res, 400, { error: e.message }) : send(pdf));
       return send(full);
+    }
+    if (req.method === 'POST' && url.pathname === '/api/runfail') { // v3.7 owner only: 🔁 Dobara chalao / chhodo
+      const b = await readBody(req); if (!validAgent(b.agent)) return json(res, 404, { error: 'Unknown agent' });
+      const c = loadChat(b.agent), f = (c.fails || []).find(x => x.id === b.id); if (!f) return json(res, 404, { error: 'Not found' });
+      if (b.action === 'dismiss') { f.status = 'dismissed'; f.done = stamp(); saveChat(b.agent, c); return json(res, 200, { ok: true }); }
+      if (b.action !== 'retry') return json(res, 400, { error: 'Unknown action' });
+      if (running.has(b.agent)) return json(res, 409, { error: 'The bot is busy. Try again in a minute.' });
+      f.status = 'rerun'; f.done = stamp(); saveChat(b.agent, c);
+      startRun(b.agent, f.task, { tone: 'pro', allowOnce: [] }, () => {}, { scheduled: true, time: f.time, retry: 1, pre: f.pre, label: '🔁 Dobara chalao (Kapil)' + (f.time ? ' · ' + f.time + ' IST' : '') });
+      return json(res, 200, { ok: true });
     }
     if (req.method === 'POST' && url.pathname === '/api/report') { // v3.6 owner only: make the report now
       const b = await readBody(req); try { return json(res, 200, makeReport(b.kind === 'weekly' ? 'weekly' : 'daily')); } catch (e) { return json(res, 500, { error: e.message }); }
@@ -1617,6 +1681,7 @@ const server = http.createServer(async (req, res) => {
           if (!times.length || times.some(t => toMin(t) < 0 || toMin(t) >= 1440)) return json(res, 400, { error: 'Times must look like 09:30, 10:10' });
           const task = String(b.task || '').trim().slice(0, 4000); if (!task) return json(res, 400, { error: 'Write the task.' });
           if (b.late !== undefined) s.late = b.late !== false; // v3.5
+          if (b.precheck !== undefined) s.precheck = !!b.precheck; // v3.7
           s.times = times.map(t => t.padStart(5, '0')); s.task = task; s.days = Array.isArray(b.days) ? b.days.map(Number).filter(d => d >= 0 && d <= 6) : [];
           saveSchedules(list); return json(res, 200, { ok: true });
         }

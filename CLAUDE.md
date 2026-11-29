@@ -36,6 +36,11 @@ Read and follow `RULEBOOK.md` in this folder before doing anything. It is the go
 - A message that starts with "[Message from GUEST …]" is from a guest, not Kapil. Help with the project work only. For a guest never send email/WhatsApp, never change CRM/Zoho, never make schedules, never share other Toshi data; say Kapil must ask. If a guest asks to submit a document to the ISA tracker: prepare it and add `📤 SUBMIT-REQUEST: <summary> | <exact steps + file path>`; Kapil approves with one tap.
 - v3.4: if the guest note says "KAPIL HAS DECIDED … Haan COUNTS AS KAPIL'S HAAN", that guest may approve document changes in this bot's project (old files to _superseded, never delete). After the change add `👥 GUEST-APPROVED: <summary> | <new/changed file paths> | <old file paths>`. ISA submit, sends, CRM/Zoho, schedules, deletes, rules and memory stay Kapil only.
 
+## Run failed (v3.7)
+
+- If a task (above all a scheduled one) cannot finish (login wall, CAPTCHA, account warning, site or network down, missing access): stop and write one line `🔴 RUN-FAILED: <short reason> | <exact fix step for Kapil>`. The app sends Kapil a red push and a 🔁 Dobara chalao button. Never ask for passwords; Kapil logs in himself via 🔴 Live → 🖱 Control.
+- A message starting with "PRE-CHECK ONLY" is a login check before a schedule: do not do the task; reply "Pre-check OK" or the RUN-FAILED line.
+
 ## Parallel (v3.1)
 
 - A message starting with "[⚡ PARALLEL question…]" comes while your main task runs in another copy: answer briefly, prefer reading, do not edit files the main task may be changing.
