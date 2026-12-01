@@ -13,7 +13,7 @@
 <meta name="theme-color" content="#16202f">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&family=Manrope:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap">
 <style>
-/* Toshi Bot Chat App v3.8 rev A (01-12-2026). Same look as the approved mock. */
+/* Toshi Bot Chat App v3.8 rev B (01-12-2026). Same look as the approved mock. */
 :root{
   --bg:#eef1f6; --surface:#ffffff; --surface-2:#f4f6fa; --line:#d9deea;
   --fg:#16202f; --muted:#5d6a80; --accent:#e58a1f; --accent-ink:#ffffff;
@@ -295,6 +295,11 @@ label:has(> input[type=checkbox]:checked){color:var(--fg)}
   .titlebar .dot{display:none}
   .m{max-width:92%}
 }
+#backBtn,#moreBtn{display:none}
+.hbtn{border:1px solid var(--line);background:var(--surface);border-radius:50%;width:32px;height:32px;display:grid;place-items:center;font-size:15px;cursor:pointer;flex:none;padding:0}
+@media (prefers-reduced-motion:reduce){*{animation:none!important}}
+</style>
+<style id="layout38">
 /* ---------- v3.8 rev A: Mac = Design B (one thin header line, hides while reading); phone = Design A (bot list screen + full-screen chat) ---------- */
 .titlebar{padding:4px 12px}
 .titlebar .dot{width:9px;height:9px}
@@ -306,8 +311,6 @@ label:has(> input[type=checkbox]:checked){color:var(--fg)}
 .chat.hidehead .chathead{margin-top:-52px;opacity:0;pointer-events:none}
 .headbtns .ghost,.headbtns .pinbtn{padding:3px 8px}
 .headbtns .pinbtn{margin-left:0}
-#backBtn,#moreBtn{display:none}
-.hbtn{border:1px solid var(--line);background:var(--surface);border-radius:50%;width:32px;height:32px;display:grid;place-items:center;font-size:15px;cursor:pointer;flex:none;padding:0}
 .composer{padding:8px 12px}
 .composer textarea{height:40px}
 @media (max-width:900px){
@@ -348,8 +351,8 @@ label:has(> input[type=checkbox]:checked){color:var(--fg)}
   .composer .send{margin-left:0;height:36px;padding:0 14px;border-radius:18px}
   .composer .stop,.composer .parb{height:36px}
 }
-@media (prefers-reduced-motion:reduce){*{animation:none!important}}
 </style>
+<script>try { if (localStorage.getItem('layout') === 'classic') document.getElementById('layout38').disabled = true; } catch {}</script>
 </head>
 <body>
 <div class="mac">
@@ -566,6 +569,9 @@ label:has(> input[type=checkbox]:checked){color:var(--fg)}
       <div class="f2"><div class="fld"><label for="gUntil">Until (dd-mm-yyyy, empty = no end)</label><input type="text" id="gUntil" placeholder="31-12-2026"></div>
         <div class="fld" style="align-content:end"><div class="btns"><button class="btn pri" id="gAdd" type="button">Save guest</button><span class="msg" id="gMsg"></span></div></div></div>
       <div class="note">Guest sees only the ticked bots (same chat as you, their name on each message). No Settings, Live, other bots; the bot never sends email/WhatsApp or changes CRM for a guest; only you approve Haan cards and ISA submits. "Can approve docs: ON" = their Haan counts for document changes; you get a 👥 note with 👍 Theek / ↩ Undo. Share the Mac mini with them in Tailscale (admin → Machines → … → Share).</div>
+      <h4 style="margin:10px 0 0">🖼 Layout (this device)</h4>
+      <div class="note">New = phone: bot list + full-screen chat; Mac: thin header. Classic = the old look (v3.7). Each phone / laptop keeps its own choice.</div>
+      <div class="btns"><label><input type="radio" name="layout" id="layNew"> New (v3.8)</label> <label><input type="radio" name="layout" id="layClassic"> Classic</label><span class="msg" id="layMsg"></span></div>
       <h4 style="margin:10px 0 0">📊 Daily / weekly report</h4>
       <div class="note">Graphical report with % and change vs 7-day average, in Mr. C's chat (Kholo) + phone note. Weekly every Monday. CRM numbers come from Prabhu Bot's "📊 METRICS+" line.</div>
       <div class="btns"><label><input type="checkbox" id="repOn"> ON</label> <input type="text" id="repTime" size="5" value="08:00"> <button class="btn pri" id="repSave" type="button">Save</button>
@@ -924,7 +930,7 @@ function speakText(text, btn) {
 }
 if (window.speechSynthesis) {
   const vShow = () => { try { return localStorage.getItem('vShow') === '1'; } catch { return false; } }; // v3.8: voice row only when Auto ON or opened with 🔊
-  $('vbar').hidden = !(V.auto || vShow());
+  $('vbar').hidden = !(V.auto || vShow() || (() => { try { return localStorage.getItem('layout') === 'classic'; } catch { return false; } })());
   window.__toggleVoice = () => { const on = $('vbar').hidden; try { localStorage.setItem('vShow', on ? '1' : '0'); } catch {} $('vbar').hidden = !(on || V.auto); };
   const sync = () => { $('vAuto').textContent = V.auto ? 'Auto ON' : 'Auto OFF'; $('vAuto').classList.toggle('on', V.auto); $('vLang').value = V.lang; $('vRate').value = V.rate; };
   const save = () => { try { localStorage.setItem('vAuto', V.auto ? '1' : '0'); localStorage.setItem('vLang', V.lang); localStorage.setItem('vRate', V.rate); } catch {} sync(); };
@@ -1108,15 +1114,16 @@ $('stopBtn').onclick = () => fetch('/api/stop', { method: 'POST', headers: { 'Co
 // v2.7 rev B: the typing box grows with the text (up to 40% of the screen on phone, 140px on desktop)
 // ---------- v3.8 rev A layout: phone list ⇄ chat screens, ⋯ menu, header hides while reading ----------
 const isPhone = () => window.matchMedia('(max-width:900px)').matches;
+const CLASSIC = (() => { try { return localStorage.getItem('layout') === 'classic'; } catch { return false; } })(); // v3.8 rev B: Classic layout per device
 function setView(v) { document.body.classList.toggle('mlist', v === 'list'); document.body.classList.toggle('mchat', v === 'chat'); if (v === 'list') { closeMenu(); loadAgentsQuiet().catch(() => {}); } }
-function openChatView() { if (document.body.classList.contains('mchat')) return; setView('chat'); if (isPhone()) try { history.pushState({ toshi: 'chat' }, ''); } catch {} }
+function openChatView() { if (CLASSIC || document.body.classList.contains('mchat')) return; setView('chat'); if (isPhone()) try { history.pushState({ toshi: 'chat' }, ''); } catch {} }
 function closeMenu() { const h = document.querySelector('.chathead'); if (h) h.classList.remove('menuopen'); }
 {
   const head = document.querySelector('.chathead'), hb = document.querySelector('.headbtns');
   const back = el('button', 'hbtn', '‹'); back.id = 'backBtn'; back.type = 'button'; back.title = 'All bots'; back.setAttribute('aria-label', 'All bots');
   back.onclick = () => { if (history.state && history.state.toshi === 'chat') history.back(); else setView('list'); };
   head.insertBefore(back, head.firstChild);
-  hb.insertBefore($('pinBtn'), hb.firstChild); // pin lives with the other buttons (⋯ menu on the phone)
+  if (!CLASSIC) hb.insertBefore($('pinBtn'), hb.firstChild); // pin lives with the other buttons (⋯ menu on the phone)
   if (window.speechSynthesis) { const vb = el('button', 'ghost', '🔊 Voice'); vb.id = 'voiceBtn'; vb.type = 'button'; vb.title = 'Show / hide the voice reply row'; vb.onclick = () => window.__toggleVoice && window.__toggleVoice(); hb.insertBefore(vb, $('findBtn')); }
   const more = el('button', 'hbtn', '⋯'); more.id = 'moreBtn'; more.type = 'button'; more.title = 'More'; more.setAttribute('aria-label', 'More');
   more.onclick = e => { e.stopPropagation(); head.classList.toggle('menuopen'); }; hb.append(more);
@@ -1820,6 +1827,8 @@ function loadGroupList() {
 }
 $('groupAddBtn').onclick = () => { const v = $('newGroup').value.trim(); if (!v) { $('groupMsg').textContent = 'Write the group name.'; return; }
   post('/api/settings', { action: 'groupAdd', name: v }).then(() => { $('newGroup').value = ''; $('groupMsg').textContent = 'Added ✓'; return loadAgents().then(loadSettings); }).catch(e => { $('groupMsg').textContent = e.message; }); };
+{ const setLay = v => { try { localStorage.setItem('layout', v); } catch {} $('layMsg').textContent = 'Saved ✓ Reloading…'; setTimeout(() => location.reload(), 500); }; // v3.8 rev B
+  $('layNew').checked = !CLASSIC; $('layClassic').checked = CLASSIC; $('layNew').onchange = () => setLay('new'); $('layClassic').onchange = () => setLay('classic'); }
 $('repSave').onclick = () => post('/api/settings', { action: 'report', on: $('repOn').checked, time: $('repTime').value.trim() }).then(() => { $('repMsg').textContent = 'Saved ✓'; }).catch(e => { $('repMsg').textContent = e.message; }); // v3.6
 $('repNow').onclick = () => post('/api/report', { kind: 'daily' }).then(r => { $('repMsg').textContent = 'Done ✓ ' + r.line + ' (see Mr. C)'; }).catch(e => { $('repMsg').textContent = e.message; });
 $('repWeek').onclick = () => post('/api/report', { kind: 'weekly' }).then(r => { $('repMsg').textContent = 'Done ✓ ' + r.line + ' (see Mr. C)'; }).catch(e => { $('repMsg').textContent = e.message; });

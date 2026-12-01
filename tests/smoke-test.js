@@ -347,6 +347,8 @@ const fails = []; const check = (ok, what) => { console.log((ok ? '  ✓ ' : '  
       check(await mp.isHidden('#side') && (await mp.textContent('#hname')) === 'LinkedIn Desk' && hb.height / 664 > 0.7, 'Phone: full-screen chat (>70% for messages)');
       await mp.tap('#moreBtn'); await mp.waitForTimeout(200); check(await mp.isVisible('#liveBtn') && await mp.isVisible('#clear'), 'Phone: ⋯ menu has Live, New chat');
       await mp.tap('#backBtn'); await mp.waitForTimeout(500); check(await mp.isVisible('#side'), 'Phone: ‹ back to the list');
+      await mp.evaluate(() => localStorage.setItem('layout', 'classic')); await mp.reload(); await mp.waitForTimeout(1200);
+      check(await mp.isVisible('#side .agent[data-id="mr-c"]') && await mp.isVisible('#form') && await mp.isVisible('#liveBtn'), 'Classic layout on this device: old look back');
       await mctx.close(); }
     // v3.6 📊 report: bot sends CRM numbers, app builds the graphical report
     await p.evaluate(() => fetch('/api/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ agent: 'investor-desk', message: 'metricstest' }) }).then(r => r.text()));
