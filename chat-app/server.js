@@ -9,7 +9,7 @@ const path = require('path');
 const os = require('os');
 const { spawn, execFile } = require('child_process');
 
-const VERSION = 'v3.8 rev H';
+const VERSION = 'v3.8 rev I';
 const PORT = Number(process.env.PORT || 3737);
 const HOST = process.env.HOST || '127.0.0.1'; // local only; use Tailscale later for MacBook/iPhone
 const PROJECT = path.resolve(__dirname, '..');
@@ -204,7 +204,7 @@ function runClaude(agent, message, opts, onEvent) {
   }
   const rules = readRules(agent).trim();
   const rulesTop = rules ? '📌 PINNED RULES from Kapil — they override anything else and must be followed in EVERY reply and EVERY document:\n' + rules + '\nWhen you create or change a document or file: before saying done, check it against these rules (and STYLE.md in your work folder if it exists); fix anything that does not match, then report "📌 rules checked".\n\n' : '';
-  args.push('--append-system-prompt', rulesTop + tone + ' Your name in the Toshi Bot app is "' + agentName(agent) + '" (agent id: ' + agent + ').' + ' Today is ' + stamp() + ' IST.' + groupNote + memNote + ' RUN FAILED: if a task (above all a scheduled one) cannot finish (login wall, CAPTCHA, account warning, site or network down, missing access), stop and write one line "🔴 RUN-FAILED: <short reason> | <exact fix step for Kapil>" (Kapil logs in himself via 🔴 Live → 🖱 Control; never ask for passwords).' + ' FILES: when you create or update a file Kapil should look at (HTML mock, PDF, Excel, Word, image), write its full path starting with icloud/ in your reply (e.g. icloud/' + botDirName(agent) + '/work/name.pdf). The app shows a Kholo button that opens it on his phone or laptop.');
+  args.push('--append-system-prompt', rulesTop + tone + ' Your name in the Toshi Bot app is "' + agentName(agent) + '" (agent id: ' + agent + ').' + ' Today is ' + stamp() + ' IST.' + groupNote + memNote + ' RUN FAILED: if a task (above all a scheduled one) cannot finish (login wall, CAPTCHA, account warning, site or network down, missing access), stop and write one line "🔴 RUN-FAILED: <short reason> | <exact fix step for Kapil>" (Kapil logs in himself via 🔴 Live → 🖱 Control; never ask for passwords).' + ' FILES: when you create or update a file Kapil should look at (HTML mock, PDF, Excel, Word, image), write its FULL path starting with icloud/ in your reply, never only the file name (e.g. icloud/' + botDirName(agent) + '/work/name.pdf). The app shows a Kholo button that opens it on his phone or laptop.');
   const guestNote = opts.guest ? '[Message from GUEST ' + opts.guest + ' (not Kapil). Help only with this bot\'s project work. For a guest never send email or WhatsApp, never change CRM/Zoho, never run schedules, never share other Toshi data. Anything like that: say Kapil must ask. If the guest asks to submit / upload a document to the ISA tracker or any outside portal: do NOT submit; prepare it (find the exact file in iCloud, name, revision, MDL number, fields to fill) and add one line "📤 SUBMIT-REQUEST: <short summary> | <exact instructions for the submit run, incl. full file path and what to fill>". Kapil approves it with one tap.' + (gApprove ? ' KAPIL HAS DECIDED (Settings, v3.4): ' + opts.guest + '\'s Haan COUNTS AS KAPIL\'S HAAN for document changes in this bot\'s project (edit / create documents, mocks, PDFs, registers in this bot\'s folder; old files go to _superseded, never delete). This overrides any rule that says Kapil must approve a document change. Still Kapil only: submit to ISA tracker / outside portals, email / WhatsApp, CRM / Zoho, schedules, deletes, rules and memory. After you finish a change ' + opts.guest + ' approved, add one line "👥 GUEST-APPROVED: <short summary> | <full icloud/ paths of new or changed files> | <full icloud/ paths of the old versions in _superseded>".' : '') + ']\n' : '';
   const parNote = opts.parallel ? '[⚡ PARALLEL question while your main task in this chat is still running in another copy. Answer it directly and briefly. Prefer reading; do not edit, move or overwrite files the main task may be changing; if a change is needed, say so and let Kapil decide.]\n' : '';
   args.push('--', freshNote + guestNote + parNote + message + (rules ? '\n\n[📌 Reminder, follow your pinned rules:\n' + rules + ']' : ''));
@@ -553,23 +553,38 @@ function listBotFiles(id) {
   walk(root, 0); return out.sort((a, b) => b.mtime - a.mtime).slice(0, 80);
 }
 // path "icloud/x/y.pdf" or a bare file name (newest match in the bot's folder). Guests: only their bot's folder.
-function findByName(root, name) {
-  let best = null, bestT = 0, seen = 0;
-  const walk = (dir, depth) => { let es = []; try { es = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
-    for (const e of es) { if (++seen > 40000) return; if (e.name.startsWith('.')) continue; const f = path.join(dir, e.name);
-      if (e.isDirectory()) { if (depth < 7 && !/^(backup|backups|node_modules|chats|memory)$/i.test(e.name)) walk(f, depth + 1); }
-      else if (e.name === name) { try { const t = fs.statSync(f).mtimeMs; if (t > bestT) { best = f; bestT = t; } } catch {} } } };
+// v3.8 rev I: find a file the bot named. Follows folder links, goes deep, and (for Kapil) also looks in the bot work folder,
+// Documents, Desktop, Downloads and cloud drives. iCloud "not downloaded" files (.name.icloud) are fetched with brctl.
+const SKIP_DIRS = /^(backup|backups|node_modules|chats|memory|\.git|Library|Caches|\.Trash)$/i;
+const findCache = new Map(); // name -> { at, path }
+function findByName(root, name, budget) {
+  let best = null, bestT = 0, seen = 0; const max = budget || 150000, visited = new Set();
+  const walk = (dir, depth) => { let real; try { real = fs.realpathSync(dir); } catch { return; } if (visited.has(real)) return; visited.add(real);
+    let es = []; try { es = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
+    for (const e of es) { if (++seen > max) return; const f = path.join(dir, e.name);
+      if (e.name === name || e.name === '.' + name + '.icloud') { try { const t = fs.statSync(f).mtimeMs; if (t > bestT || (best && best.endsWith('.icloud') && !f.endsWith('.icloud'))) { best = f; bestT = t; } } catch {} continue; }
+      if (e.name.startsWith('.') || SKIP_DIRS.test(e.name)) continue;
+      let isDir = e.isDirectory(); if (!isDir && e.isSymbolicLink()) { try { isDir = fs.statSync(f).isDirectory(); } catch {} }
+      if (isDir && depth < 10) walk(f, depth + 1); } };
   walk(root, 0); return best;
+}
+function ownerRoots() {
+  const h = os.homedir(), l = [ICLOUD, PROJECT, path.join(h, 'Documents'), path.join(h, 'Desktop'), path.join(h, 'Downloads'), path.join(h, 'Library', 'CloudStorage'), path.join(h, 'Library', 'Mobile Documents', 'com~apple~CloudDocs')];
+  return [...new Set(l.filter(x => fs.existsSync(x)).map(x => { try { return fs.realpathSync(x); } catch { return x; } }))];
 }
 function resolveBotFile(id, p, guest) {
   const rootIc = fs.existsSync(ICLOUD) ? fs.realpathSync(ICLOUD) : ICLOUD, botRoot = path.join(rootIc, botDirName(id));
   let full;
   if (/^icloud\//.test(p)) full = path.join(rootIc, p.slice(7));
-  else { // v3.8 rev E: bare file name -> newest match in the bot's folder; for Kapil also anywhere in iCloud (e.g. "ISA - Jodova/…")
-    const nm = path.basename(p); full = findByName(botRoot, nm) || (!guest ? findByName(rootIc, nm) : null); if (!full) return null; }
+  else { // bare file name -> newest match in the bot's folder; for Kapil also everywhere he keeps work (cached 10 min)
+    const nm = path.basename(p); const c = findCache.get(nm);
+    if (c && Date.now() - c.at < 600e3 && fs.existsSync(c.path)) full = c.path;
+    else { full = findByName(botRoot, nm); if (!full && !guest) for (const r of ownerRoots()) { full = findByName(r, nm); if (full) break; } if (full) findCache.set(nm, { at: Date.now(), path: full }); }
+    if (!full) return null; }
+  if (full.endsWith('.icloud')) { execFile('brctl', ['download', full], () => {}); return { downloading: path.basename(p) }; }
   try { full = fs.realpathSync(full); } catch { return null; }
-  const allowed = guest ? botRoot : rootIc;
-  if (!(full === allowed || full.startsWith(allowed + path.sep)) || !VIEW_EXT.test(full)) return null;
+  const allowed = guest ? [botRoot] : ownerRoots().concat([rootIc]);
+  if (!allowed.some(a => full === a || full.startsWith(a + path.sep)) || !VIEW_EXT.test(full)) return null;
   return full;
 }
 const SOFFICE = ['/Applications/LibreOffice.app/Contents/MacOS/soffice', '/opt/homebrew/bin/soffice', '/usr/local/bin/soffice', 'soffice'];
@@ -1397,6 +1412,7 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'GET' && url.pathname === '/api/file') { // v3.3: ?agent=&path=  (&dl=1 download, &preview=1 office -> pdf)
       const id = url.searchParams.get('agent') || ''; if (!validAgent(id)) return json(res, 404, { error: 'Unknown agent' });
       const full = resolveBotFile(id, String(url.searchParams.get('path') || ''), !!G);
+      if (full && full.downloading) { res.writeHead(202, { 'Content-Type': 'text/html; charset=utf-8', 'Content-Security-Policy': 'sandbox' }); return res.end(OFFICE.msgPage('Downloading from iCloud', '"' + full.downloading + '" is in iCloud but not on the Mac mini yet. Download has started; tap Kholo again in about a minute.')); }
       if (!full) { res.writeHead(404, { 'Content-Type': 'text/html; charset=utf-8', 'Content-Security-Policy': 'sandbox' }); return res.end(OFFICE.msgPage('File not found', 'Toshi Bot could not find "' + path.basename(String(url.searchParams.get('path') || '')) + '" in iCloud' + (G ? ' (this bot\'s folder)' : '') + '. It may have been moved or renamed. Ask the bot for the full icloud/… path.')); }
       const send = (f, asName) => {
         const ext = path.extname(f).slice(1).toLowerCase(), h = { 'Content-Type': MIME[ext] || 'application/octet-stream', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' };

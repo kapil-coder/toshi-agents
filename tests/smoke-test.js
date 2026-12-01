@@ -15,6 +15,7 @@ fs.mkdirSync(path.join(tmp, 'icloud', 'linkedin-desk', 'work'), { recursive: tru
 fs.writeFileSync(path.join(tmp, 'icloud', 'linkedin-desk', 'work', 'mock.html'), '<h1>Before After Mock</h1>');
 fs.writeFileSync(path.join(tmp, 'icloud', 'linkedin-desk', 'work', 'report.md'), '# Report\n**ok**');
 fs.mkdirSync(path.join(tmp, 'icloud', 'shared', 'work'), { recursive: true });
+fs.mkdirSync(path.join(tmp, 'Documents', 'EN50129 work', 'deep', 'er'), { recursive: true }); fs.writeFileSync(path.join(tmp, 'Documents', 'EN50129 work', 'deep', 'er', 'C-009_Annex_vB.xlsx'), 'x');
 fs.mkdirSync(path.join(tmp, 'icloud', 'ISA - Jodova', 'ISA Submission 01-12-2026'), { recursive: true }); fs.writeFileSync(path.join(tmp, 'icloud', 'ISA - Jodova', 'ISA Submission 01-12-2026', 'TRAC-PSD-RAMS-002_vE.pdf'), '%PDF-1.4 test');
 { // v3.8 rev C: a small real .xlsx (shared string, number, date cell) built with a tiny stored-zip writer
   const zlib = require('zlib'), ents = [];
@@ -393,6 +394,8 @@ const fails = []; const check = (ok, what) => { console.log((ok ? '  ✓ ' : '  
     const fb = await p.evaluate(() => fetch('/api/file?agent=linkedin-desk&path=TRAC-PSD-RAMS-002_vE.pdf').then(r => r.status));
     const nf = await p.evaluate(() => fetch('/api/file?agent=linkedin-desk&path=nothing_here.pdf').then(async r => [r.status, r.headers.get('content-type')]));
     check(fb === 200 && nf[0] === 404 && /text\/html/.test(nf[1]), 'Kholo finds a bare file name anywhere in iCloud; friendly not-found page');
+    const dd = await p.evaluate(() => fetch('/api/file?agent=linkedin-desk&path=C-009_Annex_vB.xlsx').then(r => r.status));
+    check(dd === 200, 'Kholo also finds bot files outside iCloud (e.g. Documents)');
     // v3.8 phone = Design A: bot list screen -> full-screen chat -> back
     { const mctx = await b.newContext({ viewport: { width: 390, height: 664 }, isMobile: true, hasTouch: true }); const mp = await mctx.newPage(); mp.on('pageerror', e => errs.push('phone: ' + e.message));
       await mp.goto(`http://localhost:${PORT}`); await mp.waitForTimeout(1200);
