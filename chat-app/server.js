@@ -9,7 +9,7 @@ const path = require('path');
 const os = require('os');
 const { spawn, execFile } = require('child_process');
 
-const VERSION = 'v3.8 rev B';
+const VERSION = 'v3.8 rev C';
 const PORT = Number(process.env.PORT || 3737);
 const HOST = process.env.HOST || '127.0.0.1'; // local only; use Tailscale later for MacBook/iPhone
 const PROJECT = path.resolve(__dirname, '..');
@@ -469,6 +469,7 @@ function saveUpDays() { try { const keep = Object.keys(upDays).sort().slice(-60)
 
 // ---------- v3.6 📊 daily / weekly graphical report (% + change vs 7-day avg). CRM numbers come from a bot's "📊 METRICS+" line ----------
 const REPORT = require('./report');
+const OFFICE = require('./officeview'); // v3.8 rev C
 const METRICS_FILE = path.join(ICLOUD, 'reports', 'metrics.jsonl'), SNAP_FILE = path.join(ICLOUD, 'reports', 'snapshots.json');
 const METRIC_KEYS = ['followups_due', 'followups_ontime', 'quotes_total', 'quotes_sameday', 'feedback_open', 'feedback_done', 'leads_new'];
 function saveMetricsLines(agent, text, guest) {
@@ -1394,7 +1395,12 @@ const server = http.createServer(async (req, res) => {
         if (/^html?$|^svg$/.test(ext)) h['Content-Security-Policy'] = 'sandbox allow-scripts allow-popups'; // bot pages cannot touch the app
         res.writeHead(200, h); fs.createReadStream(f).pipe(res);
       };
-      if (url.searchParams.get('preview') && /\.(xlsx|xlsm|xls|docx|doc|pptx)$/i.test(full)) return officePreview(full, (e, pdf) => e ? json(res, 400, { error: e.message }) : send(pdf));
+      if (url.searchParams.get('preview') && /\.(xlsx|xlsm|xls|docx|doc|pptx)$/i.test(full)) { // v3.8 rev C: Excel / Word preview built in (no LibreOffice needed)
+        const page = html => { res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'Content-Security-Policy': 'sandbox', 'X-Content-Type-Options': 'nosniff' }); res.end(html); };
+        const nm = path.basename(full);
+        if (/\.(xlsx|xlsm|docx)$/i.test(full)) { try { const b = fs.readFileSync(full); return page(/\.docx$/i.test(full) ? OFFICE.docxHtml(b, nm) : OFFICE.xlsxHtml(b, nm)); } catch (e) { /* fall back to LibreOffice below */ } }
+        return officePreview(full, (e, pdf) => e ? page(OFFICE.msgPage(nm, 'Preview is not available for this file type on the Mac mini (' + e.message.replace(/Use ⬇ Download\.?/, '').trim() + '). Use ⬇ Download to open it.')) : send(pdf));
+      }
       return send(full);
     }
     if (req.method === 'POST' && url.pathname === '/api/runfail') { // v3.7 owner only: 🔁 Dobara chalao / chhodo

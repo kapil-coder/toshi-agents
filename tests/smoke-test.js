@@ -14,7 +14,25 @@ if (!fs.realpathSync(path.join(tmp, 'icloud')).startsWith(fs.realpathSync(tmp)))
 fs.mkdirSync(path.join(tmp, 'icloud', 'linkedin-desk', 'work'), { recursive: true });
 fs.writeFileSync(path.join(tmp, 'icloud', 'linkedin-desk', 'work', 'mock.html'), '<h1>Before After Mock</h1>');
 fs.writeFileSync(path.join(tmp, 'icloud', 'linkedin-desk', 'work', 'report.md'), '# Report\n**ok**');
-fs.mkdirSync(path.join(tmp, 'icloud', 'shared', 'work'), { recursive: true }); fs.writeFileSync(path.join(tmp, 'icloud', 'shared', 'work', 'secret.txt'), 'owner only');
+fs.mkdirSync(path.join(tmp, 'icloud', 'shared', 'work'), { recursive: true });
+{ // v3.8 rev C: a small real .xlsx (shared string, number, date cell) built with a tiny stored-zip writer
+  const zlib = require('zlib'), ents = [];
+  const add = (name, txt) => ents.push({ name, data: Buffer.from(txt) });
+  add('[Content_Types].xml', '<?xml version="1.0"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"/>');
+  add('xl/workbook.xml', '<workbook xmlns:r="r"><sheets><sheet name="Deals" sheetId="1" r:id="rId1"/></sheets></workbook>');
+  add('xl/_rels/workbook.xml.rels', '<Relationships><Relationship Id="rId1" Target="worksheets/sheet1.xml"/></Relationships>');
+  add('xl/sharedStrings.xml', '<sst><si><t>Rivanshi Hospitality</t></si><si><r><t>Bina</t></r><r><t> team</t></r></si></sst>');
+  add('xl/styles.xml', '<styleSheet><cellXfs count="2"><xf numFmtId="0"/><xf numFmtId="14"/></cellXfs></styleSheet>');
+  add('xl/worksheets/sheet1.xml', '<worksheet><sheetData><row r="1"><c r="A1" t="s"><v>0</v></c><c r="B1"><v>15000</v></c><c r="C1" s="1"><v>46356</v></c></row><row r="2"><c r="A2" t="s"><v>1</v></c></row></sheetData></worksheet>');
+  const parts = [], cd = []; let off = 0;
+  for (const e of ents) { const n = Buffer.from(e.name), crc = zlib.crc32(e.data);
+    const lh = Buffer.alloc(30); lh.writeUInt32LE(0x04034b50, 0); lh.writeUInt16LE(20, 4); lh.writeUInt32LE(crc, 14); lh.writeUInt32LE(e.data.length, 18); lh.writeUInt32LE(e.data.length, 22); lh.writeUInt16LE(n.length, 26);
+    parts.push(lh, n, e.data);
+    const ch = Buffer.alloc(46); ch.writeUInt32LE(0x02014b50, 0); ch.writeUInt16LE(20, 4); ch.writeUInt16LE(20, 6); ch.writeUInt32LE(crc, 16); ch.writeUInt32LE(e.data.length, 20); ch.writeUInt32LE(e.data.length, 24); ch.writeUInt16LE(n.length, 28); ch.writeUInt32LE(off, 42);
+    cd.push(ch, n); off += 30 + n.length + e.data.length; }
+  const cdb = Buffer.concat(cd), end = Buffer.alloc(22); end.writeUInt32LE(0x06054b50, 0); end.writeUInt16LE(ents.length, 8); end.writeUInt16LE(ents.length, 10); end.writeUInt32LE(cdb.length, 12); end.writeUInt32LE(off, 16);
+  fs.writeFileSync(path.join(tmp, 'icloud', 'linkedin-desk', 'work', 'deals.xlsx'), Buffer.concat([...parts, cdb, end]));
+} fs.writeFileSync(path.join(tmp, 'icloud', 'shared', 'work', 'secret.txt'), 'owner only');
 fs.writeFileSync(path.join(tmp, 'icloud', 'schedules.json'), JSON.stringify([{ id: 's1', agent: 'linkedin-desk', task: 't', times: ['09:00'], days: [7], enabled: true }, { id: 's2', agent: 'linkedin-desk', task: 't', times: ['10:00', '09:00'], days: [7], enabled: true }]));
 // v3.5 Mac was off for 2 h: one missed schedule runs late, one with "Late chalao" OFF is skipped
 const istMin = (() => { const d = new Date(Date.now() + 5.5 * 3600e3); return d.getUTCHours() * 60 + d.getUTCMinutes(); })();
@@ -338,6 +356,9 @@ const fails = []; const check = (ok, what) => { console.log((ok ? '  ✓ ' : '  
     check(fc.messages.some(m => m.who === 'me' && /Auto-retry/.test(m.text)), 'Network error: auto-retry runs once');
     check(fc.messages.filter(m => m.who === 'me' && /Auto-retry/.test(m.text)).length === 1, 'Auto-retry only once');
     await p.evaluate(() => selectChat('mr-c')); await p.waitForTimeout(600);
+    // v3.8 rev C: Excel preview without LibreOffice (values, dd-mm-yyyy dates)
+    const xp = await p.evaluate(() => fetch('/api/file?agent=linkedin-desk&path=icloud/linkedin-desk/work/deals.xlsx&preview=1').then(async r => [r.status, r.headers.get('content-type'), await r.text()]));
+    check(xp[0] === 200 && /text\/html/.test(xp[1]) && xp[2].includes('Rivanshi Hospitality') && xp[2].includes('Bina team') && xp[2].includes('15000') && xp[2].includes('30-11-2026'), 'Excel preview built in (text, number, date dd-mm-yyyy)');
     // v3.8 phone = Design A: bot list screen -> full-screen chat -> back
     { const mctx = await b.newContext({ viewport: { width: 390, height: 664 }, isMobile: true, hasTouch: true }); const mp = await mctx.newPage(); mp.on('pageerror', e => errs.push('phone: ' + e.message));
       await mp.goto(`http://localhost:${PORT}`); await mp.waitForTimeout(1200);
