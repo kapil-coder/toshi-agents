@@ -252,6 +252,15 @@ const fails = []; const check = (ok, what) => { console.log((ok ? '  ✓ ' : '  
     await p.waitForTimeout(4800);
     const scv = await p.evaluate(() => ({ top: document.getElementById('msgs').scrollTop, pill: !document.getElementById('newPill').hidden, has: document.getElementById('msgs').textContent.includes('from other device') }));
     check(scv.has && scv.top < 50 && scv.pill, 'Reading position kept when a reply arrives + ⬇ pill shows');
+    // v3.8 rev F: own running task: you scroll up to read -> the reply arriving does not pull you down
+    for (let i = 0; i < 4; i++) await p.evaluate(i => fetch('/api/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ agent: 'linkedin-desk', message: 'filler ' + i + ' ' + 'lorem ipsum '.repeat(40) }) }).then(r => r.text()), i);
+    await p.evaluate(() => { selectChat('mr-c'); }); await p.waitForTimeout(500); await p.evaluate(() => selectChat('linkedin-desk')); await p.waitForTimeout(900);
+    await p.fill('#inp', 'slowprogress'); await p.click('#sendBtn'); await p.waitForTimeout(1200);
+    const mb = await p.locator('#msgs').boundingBox(); await p.mouse.move(mb.x + mb.width / 2, mb.y + mb.height / 2);
+    for (let i = 0; i < 5; i++) { await p.mouse.wheel(0, -300); await p.waitForTimeout(100); }
+    await p.waitForTimeout(600); const st0 = await p.evaluate(() => document.getElementById('msgs').scrollTop);
+    await p.waitForTimeout(8500); const st1 = await p.evaluate(() => ({ top: document.getElementById('msgs').scrollTop, done: document.getElementById('msgs').textContent.includes('all done') }));
+    check(st1.done && Math.abs(st1.top - st0) < 5, 'Own task: reading position kept when the reply arrives');
     await p.click('#newPill'); await p.waitForTimeout(200);
     check(await p.evaluate(() => atBottom()) && await p.isHidden('#newPill'), '⬇ pill jumps to the bottom');
     await p.click('#findBtn'); await p.fill('#findQ', 'other device'); await p.waitForTimeout(500);

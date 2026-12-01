@@ -13,7 +13,7 @@
 <meta name="theme-color" content="#16202f">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&family=Manrope:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap">
 <style>
-/* Toshi Bot Chat App v3.8 rev E (02-12-2026). Same look as the approved mock. */
+/* Toshi Bot Chat App v3.8 rev F (02-12-2026). Same look as the approved mock. */
 :root{
   --bg:#eef1f6; --surface:#ffffff; --surface-2:#f4f6fa; --line:#d9deea;
   --fg:#16202f; --muted:#5d6a80; --accent:#e58a1f; --accent-ink:#ffffff;
@@ -1141,7 +1141,9 @@ function closeMenu() { const h = document.querySelector('.chathead'); if (h) h.c
   let lastTop = 0; const chat = document.querySelector('.chat');
   let userAt = 0; const mark = () => { userAt = Date.now(); }; // only YOUR scrolling hides the header (not new replies auto-scrolling)
   ['wheel', 'touchmove', 'keydown'].forEach(ev => $('msgs').addEventListener(ev, mark, { passive: true }));
-  $('msgs').addEventListener('scroll', () => { const t = $('msgs').scrollTop; if (head.classList.contains('menuopen') || Date.now() - userAt > 400) { lastTop = t; if (t < 40) chat.classList.remove('hidehead'); return; }
+  $('msgs').addEventListener('scroll', () => { const t = $('msgs').scrollTop;
+    if (Date.now() - userAt <= 400) { const m = $('msgs'); if (atBottom()) m.dataset.follow = '1'; else { forceBottom = false; m.dataset.follow = '0'; } } // v3.8 rev F: once YOU scroll up, new text never pulls you down (also during your own running task)
+    if (head.classList.contains('menuopen') || Date.now() - userAt > 400) { lastTop = t; if (t < 40) chat.classList.remove('hidehead'); return; }
     if (t > lastTop + 12 && t > 80) chat.classList.add('hidehead'); else if (t < lastTop - 12 || t < 40) chat.classList.remove('hidehead'); lastTop = t; }, { passive: true });
 }
 const growInp = () => { const t = $('inp'); if (!t.value) { t.style.height = ''; return; } /* v3.8: empty box stays one line */ t.style.height = 'auto'; t.style.height = Math.min(t.scrollHeight + 2, window.innerWidth <= 900 ? window.innerHeight * 0.4 : 140) + 'px'; };
