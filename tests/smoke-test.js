@@ -95,7 +95,8 @@ const fails = []; const check = (ok, what) => { console.log((ok ? '  ✓ ' : '  
     check((await p.locator('#msgs .redo').count()) >= 1, 'Failed run shows ↻ Dobara chalao');
     // v2.5 voice: speechSynthesis stub records what is spoken
     await p.evaluate(() => { window.__spoken = []; speechSynthesis.speak = u => window.__spoken.push(u.text); speechSynthesis.cancel = () => {}; });
-    check(await p.isVisible('#vbar'), 'Voice bar shows');
+    check(await p.isHidden('#vbar'), 'v3.8: voice row hidden until asked'); await p.click('#voiceBtn'); await p.waitForTimeout(150);
+    check(await p.isVisible('#vbar'), 'Voice bar shows (🔊 Voice button)');
     const lb = p.locator('#msgs .m.bot').last(); await lb.locator('.acts button.spk').click(); await p.waitForTimeout(200);
     check(await p.evaluate(() => window.__spoken.join(' ').length > 0 && !/\*\*|https?:/.test(window.__spoken.join(' '))), '🔊 Suno speaks clean text');
     await p.click('#vAuto'); await p.evaluate(() => { window.__spoken = []; });
@@ -326,7 +327,7 @@ const fails = []; const check = (ok, what) => { console.log((ok ? '  ✓ ' : '  
     let fc = await p.evaluate(() => fetch('/api/chat?agent=investor-desk').then(r => r.json()));
     const ff = (fc.fails || []).pop();
     check(ff && ff.reason === 'LinkedIn login wall' && ff.status === 'new' && fc.messages.some(m => /^Stopped\.\n🔴 Run failed \[f:/.test(m.text)), 'RUN-FAILED: failed card saved (no auto-retry for login wall)');
-    await p.evaluate(() => { document.getElementById('auto').hidden = true; selectChat('investor-desk'); }); await p.waitForTimeout(1200);
+    await p.evaluate(() => { document.getElementById('auto').hidden = true; selectChat('mr-c'); }); await p.waitForTimeout(600); await p.evaluate(() => selectChat('investor-desk')); await p.waitForTimeout(1200);
     check((await p.locator('#msgs .sfail .okb').count()) >= 1, 'Failed card shows 🔁 Dobara chalao');
     await api('/api/runfail', { agent: 'investor-desk', id: ff.id, action: 'retry' }); await p.waitForTimeout(2500);
     fc = await p.evaluate(() => fetch('/api/chat?agent=investor-desk').then(r => r.json()));
@@ -337,6 +338,16 @@ const fails = []; const check = (ok, what) => { console.log((ok ? '  ✓ ' : '  
     check(fc.messages.some(m => m.who === 'me' && /Auto-retry/.test(m.text)), 'Network error: auto-retry runs once');
     check(fc.messages.filter(m => m.who === 'me' && /Auto-retry/.test(m.text)).length === 1, 'Auto-retry only once');
     await p.evaluate(() => selectChat('mr-c')); await p.waitForTimeout(600);
+    // v3.8 phone = Design A: bot list screen -> full-screen chat -> back
+    { const mctx = await b.newContext({ viewport: { width: 390, height: 664 }, isMobile: true, hasTouch: true }); const mp = await mctx.newPage(); mp.on('pageerror', e => errs.push('phone: ' + e.message));
+      await mp.goto(`http://localhost:${PORT}`); await mp.waitForTimeout(1200);
+      check(await mp.isVisible('#side .agent[data-id="mr-c"]') && await mp.isHidden('#form'), 'Phone: opens on the bot list');
+      await mp.tap('#side .agent[data-id="linkedin-desk"]'); await mp.waitForTimeout(900);
+      const hb = await mp.locator('#msgs').boundingBox();
+      check(await mp.isHidden('#side') && (await mp.textContent('#hname')) === 'LinkedIn Desk' && hb.height / 664 > 0.7, 'Phone: full-screen chat (>70% for messages)');
+      await mp.tap('#moreBtn'); await mp.waitForTimeout(200); check(await mp.isVisible('#liveBtn') && await mp.isVisible('#clear'), 'Phone: ⋯ menu has Live, New chat');
+      await mp.tap('#backBtn'); await mp.waitForTimeout(500); check(await mp.isVisible('#side'), 'Phone: ‹ back to the list');
+      await mctx.close(); }
     // v3.6 📊 report: bot sends CRM numbers, app builds the graphical report
     await p.evaluate(() => fetch('/api/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ agent: 'investor-desk', message: 'metricstest' }) }).then(r => r.text()));
     const mtx = await p.evaluate(() => fetch('/api/chat?agent=investor-desk').then(r => r.json()).then(d => d.messages.map(m => m.text).join('\n')));

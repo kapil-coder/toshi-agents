@@ -13,7 +13,7 @@
 <meta name="theme-color" content="#16202f">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&family=Manrope:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap">
 <style>
-/* Toshi Bot Chat App v3.7 rev A (29-11-2026). Same look as the approved mock. */
+/* Toshi Bot Chat App v3.8 rev A (01-12-2026). Same look as the approved mock. */
 :root{
   --bg:#eef1f6; --surface:#ffffff; --surface-2:#f4f6fa; --line:#d9deea;
   --fg:#16202f; --muted:#5d6a80; --accent:#e58a1f; --accent-ink:#ffffff;
@@ -294,6 +294,59 @@ label:has(> input[type=checkbox]:checked){color:var(--fg)}
   .vbar span{display:none}
   .titlebar .dot{display:none}
   .m{max-width:92%}
+}
+/* ---------- v3.8 rev A: Mac = Design B (one thin header line, hides while reading); phone = Design A (bot list screen + full-screen chat) ---------- */
+.titlebar{padding:4px 12px}
+.titlebar .dot{width:9px;height:9px}
+.chat{overflow:hidden}
+.chathead{padding:6px 12px;gap:8px;row-gap:4px;transition:margin-top .2s,opacity .2s}
+.headbtns{flex-wrap:wrap;justify-content:flex-end;gap:6px}
+.chathead > div:nth-child(3){min-width:0;flex:0 1 auto;white-space:nowrap;overflow:hidden}
+.chathead .role{display:inline-block;max-width:180px;margin-left:8px;vertical-align:middle}
+.chat.hidehead .chathead{margin-top:-52px;opacity:0;pointer-events:none}
+.headbtns .ghost,.headbtns .pinbtn{padding:3px 8px}
+.headbtns .pinbtn{margin-left:0}
+#backBtn,#moreBtn{display:none}
+.hbtn{border:1px solid var(--line);background:var(--surface);border-radius:50%;width:32px;height:32px;display:grid;place-items:center;font-size:15px;cursor:pointer;flex:none;padding:0}
+.composer{padding:8px 12px}
+.composer textarea{height:40px}
+@media (max-width:900px){
+  body{padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+  .mac{border:0;border-radius:0}
+  .app{grid-template-rows:minmax(0,1fr)}
+  /* list screen */
+  body.mlist .chat{display:none}
+  body.mlist .side{flex-direction:column;overflow-x:hidden;overflow-y:auto;border-bottom:0;padding:8px 10px;gap:2px}
+  body.mlist .side h4{display:block}
+  body.mlist .side .agent small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  body.mlist .side .live,body.mlist .side .pill{display:inline-block}
+  body.mlist .side .rt span:first-child{display:inline}
+  body.mlist .agent{width:100%;flex:none;padding:9px 8px;border-bottom:1px solid var(--line);border-radius:0}
+  body.mlist .agent > span:nth-child(2){flex:1;min-width:0}
+  body.mlist .agent.sub{margin-left:14px;width:calc(100% - 14px)}
+  body.mlist .asearch{width:auto;margin:0 0 6px}
+  /* chat screen */
+  body.mchat .side,body.mchat .titlebar{display:none}
+  body.mchat #backBtn{display:grid}
+  .chathead{padding:6px 8px;gap:6px;position:relative;flex-wrap:nowrap}
+  .headbtns{flex-wrap:nowrap}
+  .chathead .role{display:none}
+  .chathead b{font-size:15px}
+  #moreBtn{display:grid}
+  .headbtns > *{display:none!important}
+  .headbtns #findBtn,.headbtns #moreBtn{display:grid!important}
+  .chathead.menuopen .headbtns{position:absolute;top:46px;right:8px;flex-direction:column;align-items:stretch;gap:6px;background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:8px;z-index:70;box-shadow:0 10px 28px rgba(0,0,0,.25);min-width:170px}
+  .chathead.menuopen .headbtns > *{display:flex!important;justify-content:flex-start;width:auto;border-radius:8px;height:auto;padding:7px 10px}
+  .chathead.menuopen .headbtns .mode{justify-content:center}
+  .chathead.menuopen .headbtns #moreBtn,.chathead.menuopen .headbtns #findBtn{display:none!important}
+  .chathead.menuopen #filesBtn::after{content:" Files"}
+  .msgs{padding:10px 10px}
+  /* one-line floating typing box */
+  .composer{flex-wrap:nowrap;align-items:flex-end;padding:5px 6px;gap:6px;margin:0 8px 8px;border:1px solid var(--line);border-radius:22px;background:var(--surface-2)}
+  .composer textarea{order:0;flex:1 1 auto;min-height:36px;height:36px;border:0;background:transparent;padding:7px 6px;font-size:16px}
+  .composer .clip,.composer .mic{width:36px;height:36px;border-radius:50%}
+  .composer .send{margin-left:0;height:36px;padding:0 14px;border-radius:18px}
+  .composer .stop,.composer .parb{height:36px}
 }
 @media (prefers-reduced-motion:reduce){*{animation:none!important}}
 </style>
@@ -761,7 +814,7 @@ function showHeader() {
   $('hname').textContent = a.name; $('hrole').textContent = a.description;
   { const h = a.isGroup ? groupIcon(true) : botIcon(a, true); h.id = 'hav'; $('hav').replaceWith(h); }
   $('pinBtn').hidden = !!a.isGroup;
-  $('inp').placeholder = 'Message ' + a.name + '…';
+  $('inp').placeholder = isPhone() ? 'Message…' : 'Message ' + a.name + '…';
   $('pinBtn').textContent = a.pinned ? '⭐ Pinned' : '☆ Pin'; $('pinBtn').title = a.pinned ? 'Unpin' : 'Pin this bot to the top of the list';
 }
 const liveSig = d => d.live ? (d.live.texts || []).length + '|' + (d.live.tool || '') : '';
@@ -870,7 +923,9 @@ function speakText(text, btn) {
   });
 }
 if (window.speechSynthesis) {
-  $('vbar').hidden = false;
+  const vShow = () => { try { return localStorage.getItem('vShow') === '1'; } catch { return false; } }; // v3.8: voice row only when Auto ON or opened with 🔊
+  $('vbar').hidden = !(V.auto || vShow());
+  window.__toggleVoice = () => { const on = $('vbar').hidden; try { localStorage.setItem('vShow', on ? '1' : '0'); } catch {} $('vbar').hidden = !(on || V.auto); };
   const sync = () => { $('vAuto').textContent = V.auto ? 'Auto ON' : 'Auto OFF'; $('vAuto').classList.toggle('on', V.auto); $('vLang').value = V.lang; $('vRate').value = V.rate; };
   const save = () => { try { localStorage.setItem('vAuto', V.auto ? '1' : '0'); localStorage.setItem('vLang', V.lang); localStorage.setItem('vRate', V.rate); } catch {} sync(); };
   $('vAuto').onclick = () => { V.auto = !V.auto; save(); if (V.auto) speakText('Theek hai. Ab main jawab bol ke sunaunga.'); else stopSpeak(); };
@@ -1051,7 +1106,38 @@ $('parBtn').onclick = () => sendParallel(takeInput());
 $('steerBtn').onclick = () => sendSteer(takeInput());
 $('stopBtn').onclick = () => fetch('/api/stop', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ agent: cur }) }).catch(() => {});
 // v2.7 rev B: the typing box grows with the text (up to 40% of the screen on phone, 140px on desktop)
-const growInp = () => { const t = $('inp'); t.style.height = 'auto'; t.style.height = Math.min(t.scrollHeight + 2, window.innerWidth <= 900 ? window.innerHeight * 0.4 : 140) + 'px'; };
+// ---------- v3.8 rev A layout: phone list ⇄ chat screens, ⋯ menu, header hides while reading ----------
+const isPhone = () => window.matchMedia('(max-width:900px)').matches;
+function setView(v) { document.body.classList.toggle('mlist', v === 'list'); document.body.classList.toggle('mchat', v === 'chat'); if (v === 'list') { closeMenu(); loadAgentsQuiet().catch(() => {}); } }
+function openChatView() { if (document.body.classList.contains('mchat')) return; setView('chat'); if (isPhone()) try { history.pushState({ toshi: 'chat' }, ''); } catch {} }
+function closeMenu() { const h = document.querySelector('.chathead'); if (h) h.classList.remove('menuopen'); }
+{
+  const head = document.querySelector('.chathead'), hb = document.querySelector('.headbtns');
+  const back = el('button', 'hbtn', '‹'); back.id = 'backBtn'; back.type = 'button'; back.title = 'All bots'; back.setAttribute('aria-label', 'All bots');
+  back.onclick = () => { if (history.state && history.state.toshi === 'chat') history.back(); else setView('list'); };
+  head.insertBefore(back, head.firstChild);
+  hb.insertBefore($('pinBtn'), hb.firstChild); // pin lives with the other buttons (⋯ menu on the phone)
+  if (window.speechSynthesis) { const vb = el('button', 'ghost', '🔊 Voice'); vb.id = 'voiceBtn'; vb.type = 'button'; vb.title = 'Show / hide the voice reply row'; vb.onclick = () => window.__toggleVoice && window.__toggleVoice(); hb.insertBefore(vb, $('findBtn')); }
+  const more = el('button', 'hbtn', '⋯'); more.id = 'moreBtn'; more.type = 'button'; more.title = 'More'; more.setAttribute('aria-label', 'More');
+  more.onclick = e => { e.stopPropagation(); head.classList.toggle('menuopen'); }; hb.append(more);
+  $('findBtn').classList.add('hbtn');
+  hb.addEventListener('click', e => { if (e.target !== more && !e.target.closest('.mode')) setTimeout(closeMenu, 0); });
+  document.addEventListener('click', e => { if (!e.target.closest('.headbtns')) closeMenu(); });
+  window.addEventListener('popstate', () => { if (document.body.classList.contains('mchat')) setView('list'); });
+  // a tap on a bot (or a group not open yet) in the phone list opens its chat screen
+  $('side').addEventListener('click', e => {
+    const b = e.target.closest('.agent'); if (!b || b.id === 'sideAdd' || b.id === 'sideSet' || e.target.closest('.caret')) return;
+    const prev = cur; setTimeout(() => { if (b.dataset.id || (b.dataset.grp && prev !== b.dataset.grp)) openChatView(); }, 0);
+  }, true);
+  setView('list');
+  // header slides away while you scroll down to read, comes back when you scroll up
+  let lastTop = 0; const chat = document.querySelector('.chat');
+  let userAt = 0; const mark = () => { userAt = Date.now(); }; // only YOUR scrolling hides the header (not new replies auto-scrolling)
+  ['wheel', 'touchmove', 'keydown'].forEach(ev => $('msgs').addEventListener(ev, mark, { passive: true }));
+  $('msgs').addEventListener('scroll', () => { const t = $('msgs').scrollTop; if (head.classList.contains('menuopen') || Date.now() - userAt > 400) { lastTop = t; if (t < 40) chat.classList.remove('hidehead'); return; }
+    if (t > lastTop + 12 && t > 80) chat.classList.add('hidehead'); else if (t < lastTop - 12 || t < 40) chat.classList.remove('hidehead'); lastTop = t; }, { passive: true });
+}
+const growInp = () => { const t = $('inp'); if (!t.value) { t.style.height = ''; return; } /* v3.8: empty box stays one line */ t.style.height = 'auto'; t.style.height = Math.min(t.scrollHeight + 2, window.innerWidth <= 900 ? window.innerHeight * 0.4 : 140) + 'px'; };
 $('inp').addEventListener('input', growInp);
 $('inp').onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); $('form').requestSubmit(); } };
 function setTone(t) { tone = t; $('fun').classList.toggle('on', t === 'fun'); $('pro').classList.toggle('on', t === 'pro'); try { localStorage.setItem('tone', t); } catch {} }
@@ -1139,7 +1225,7 @@ setInterval(() => { if (!document.hidden && !busyAgents.has(cur) && $('overlay')
 
 // ---------- Live screen (view only) ----------
 let liveTimer = null, liveAuto = true, liveMac = false;
-try { liveAuto = localStorage.getItem('liveAuto') !== '0'; } catch {}
+try { const la = localStorage.getItem('liveAuto'); liveAuto = la === null ? !isPhone() : la !== '0'; } catch {} // v3.8: phone does not auto-open Live (more room for chat)
 function liveFrame() {
   const img = new Image();
   img.onload = () => { $('liveImg').src = img.src; $('liveImg').hidden = false; $('liveErr').hidden = true; $('liveNote').textContent = 'LIVE · ' + (liveMac ? 'Mac mini screen' : "bot's computer") + ' · ' + new Date().toLocaleTimeString('en-GB', { timeZone: 'Asia/Kolkata' }); };
