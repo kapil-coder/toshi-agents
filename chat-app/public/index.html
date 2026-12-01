@@ -13,7 +13,7 @@
 <meta name="theme-color" content="#16202f">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&family=Manrope:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap">
 <style>
-/* Toshi Bot Chat App v3.8 rev F (02-12-2026). Same look as the approved mock. */
+/* Toshi Bot Chat App v3.8 rev G (02-12-2026). Same look as the approved mock. */
 :root{
   --bg:#eef1f6; --surface:#ffffff; --surface-2:#f4f6fa; --line:#d9deea;
   --fg:#16202f; --muted:#5d6a80; --accent:#e58a1f; --accent-ink:#ffffff;
@@ -178,6 +178,9 @@ body.guest .app{grid-template-columns:240px minmax(0,1fr)}
 .side mark{background:rgba(245,195,59,.45);color:inherit;border-radius:3px}
 .side .nores{font-size:12px;color:var(--muted);padding:6px 8px}
 .pinbtn{border:1px solid var(--line);background:none;border-radius:8px;padding:2px 8px;font-size:12px;cursor:pointer;color:inherit;margin-left:6px;vertical-align:middle}
+.workbar{margin:0 16px 6px;border:1px solid var(--accent);background:rgba(47,158,127,.08);border-radius:10px;padding:5px 10px;font-size:12.5px;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.queue.flash{outline:3px solid #e0b44a}
+.m.flashm{outline:3px solid var(--accent)}
 .queue{margin:0 16px 8px;border:1px dashed #e0b44a;background:rgba(245,195,59,.13);border-radius:10px;padding:6px 10px;font-size:13px}
 .queue .qh{font-weight:600;margin-bottom:2px}.queue .qi{display:flex;align-items:center;gap:4px;padding:3px 0;border-top:1px solid rgba(224,180,74,.35)}
 .queue .qi span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.queue .qi button{border:0;background:none;font-size:15px;padding:2px 5px;cursor:pointer;color:inherit}
@@ -394,6 +397,7 @@ label:has(> input[type=checkbox]:checked){color:var(--fg)}
       <div class="viewer" id="viewer" hidden><div class="vbar"><b id="vName">Files</b><a id="vDl" class="btn" download>⬇ Download</a><a id="vNew" class="btn" target="_blank" rel="noopener">↗ New tab</a><button type="button" class="btn" id="vList">📁 Files</button><button type="button" class="btn" id="vX">✕</button></div><div class="vbody" id="vBody"></div></div>
       <button type="button" class="newpill" id="newPill" hidden>⬇ Naya jawab aaya</button>
       <div class="files" id="files"></div>
+      <div class="workbar" id="workBar" hidden title="Tap to see this message in the chat"></div>
       <div class="queue" id="queue" hidden></div>
       <form class="composer" id="form">
         <button class="clip" id="clip" type="button" title="Attach files (or drag them here)" aria-label="Attach files">📎</button>
@@ -623,7 +627,14 @@ let agents = [], cur = 'mr-c', tone = 'pro';
 const busyAgents = new Set(); // agents working right now (several can run in parallel)
 let serverBusy = false, shown = { agent: '', count: -1, pending: -1, busy: false };
 const isBusy = () => busyAgents.has(cur) || serverBusy;
-function syncSend() { $('sendBtn').disabled = false; $('sendBtn').textContent = isBusy() ? 'Queue' : 'Send'; $('sendBtn').title = isBusy() ? 'Bot is working: this goes in the queue and runs next' : ''; $('stopBtn').hidden = !isBusy(); $('parBtn').hidden = $('steerBtn').hidden = !isBusy(); }
+// v3.8 rev G: always show which message the bot is working on right now
+const workTask = {}; let curLive = null;
+function showWork() {
+  const b = $('workBar'); if (!b) return; const t = busyAgents.has(cur) ? workTask[cur] : (serverBusy && curLive && curLive.task) || '';
+  b.hidden = !isBusy() || !t; if (!b.hidden) b.textContent = '⚙️ Bot abhi is par kaam kar raha hai: “' + t + '”' + (curLive && curLive.tool && !busyAgents.has(cur) ? ' · ' + curLive.tool : '');
+}
+$('workBar').onclick = () => { const t = (busyAgents.has(cur) ? workTask[cur] : curLive && curLive.task) || ''; const key = t.split(' · ').pop().slice(0, 30); const me = [...document.querySelectorAll('#msgs .m.me')].reverse().find(e => e.textContent.replace(/\s+/g, ' ').includes(key)); if (me) { me.scrollIntoView({ block: 'center', behavior: 'smooth' }); me.classList.add('flashm'); setTimeout(() => me.classList.remove('flashm'), 2000); } };
+function syncSend() { showWork(); $('sendBtn').disabled = false; $('sendBtn').textContent = isBusy() ? 'Queue' : 'Send'; $('sendBtn').title = isBusy() ? 'Bot is working: this goes in the queue and runs next' : ''; $('stopBtn').hidden = !isBusy(); $('parBtn').hidden = $('steerBtn').hidden = !isBusy(); }
 // ---------- v1.6 message queue ----------
 let queueNow = [], pendingNow = 0;
 function showQueue(q, pend) {
@@ -644,6 +655,8 @@ async function queueDo(action, id, message) {
     const r = await fetch('/api/queue', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ agent: cur, action, id, message, tone }) });
     const d = await r.json(); if (!r.ok) throw new Error(d.error || 'Queue failed');
     showQueue(d.queue); if (action === 'now' || !isBusy()) setTimeout(() => loadChat().catch(() => {}), 900);
+    if (action === 'add' && isBusy()) { const q = $('queue'); q.classList.add('flash'); q.scrollIntoView({ block: 'nearest' }); setTimeout(() => q.classList.remove('flash'), 2500); // v3.8 rev G: your message is in the queue, not lost
+      const n = el('div', 'tool', '⏳ Aapka message queue mein hai. Bot pehle abhi wala kaam poora karega' + (curLive && curLive.task && !busyAgents.has(cur) ? ' (“' + curLive.task.slice(0, 60) + '…”)' : '') + '. Turant chahiye to ⚡ Parallel ya ➕ Add to task dabayein.'); $('msgs').append(n); scroll(true); setTimeout(() => n.remove(), 9000); }
   } catch (e) { $('msgs').append(el('div', 'err', e.message)); scroll(); }
 }
 try { tone = localStorage.getItem('tone') || 'pro'; cur = localStorage.getItem('agent') || 'mr-c'; } catch {}
@@ -829,7 +842,7 @@ async function loadChat(pre) {
   const want = cur; // v3.5 rev B: an older, slower answer must never paint over the bot you switched to
   const d = pre || await (await fetch('/api/chat?agent=' + encodeURIComponent(want))).json();
   if (want !== cur) return;
-  serverBusy = !!d.busy && !busyAgents.has(cur);
+  serverBusy = !!d.busy && !busyAgents.has(cur); curLive = d.live || null;
   reqCache = Object.fromEntries((d.requests || []).map(r => [r.id, r]));
   gaCache = Object.fromEntries((d.approvals || []).map(r => [r.id, r])); // v3.4
   failCache = Object.fromEntries((d.fails || []).map(r => [r.id, r])); // v3.7
@@ -986,7 +999,7 @@ async function send(text, opts = {}) {
   const agent = cur; busyAgents.add(agent); syncSend(); markSide();
   if (liveAuto) openLive();
   const here = () => cur === agent;
-  forceBottom = true; addMsg('me', text);
+  forceBottom = true; addMsg('me', text); workTask[agent] = text.replace(/\s+/g, ' ').slice(0, 160); showWork();
   const work = el('div', 'tool', 'Working…'); $('msgs').append(work); scroll(); const said = [];
   try {
     const r = await fetch('/api/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' },

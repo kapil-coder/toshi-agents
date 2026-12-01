@@ -9,7 +9,7 @@ const path = require('path');
 const os = require('os');
 const { spawn, execFile } = require('child_process');
 
-const VERSION = 'v3.8 rev F';
+const VERSION = 'v3.8 rev G';
 const PORT = Number(process.env.PORT || 3737);
 const HOST = process.env.HOST || '127.0.0.1'; // local only; use Tailscale later for MacBook/iPhone
 const PROJECT = path.resolve(__dirname, '..');
@@ -224,7 +224,7 @@ function runClaude(agent, message, opts, onEvent) {
   const child = spawn('claude', args, { cwd: PROJECT, env, stdio: ['ignore', 'pipe', 'pipe'] }); // v1.9 rev E: no stdin (saves a 3 s wait per run)
   const sideKey = opts.parallel ? agent + '::' + Date.now() : '';
   if (opts.parallel) sideRuns.set(sideKey, child); else running.set(agent, child);
-  const live = { texts: [], tool: '', by: opts.guest || '' }; if (!opts.parallel) liveRuns.set(agent, live); // v2.9 rev E: progress everyone can see
+  const live = { texts: [], tool: '', by: opts.guest || '', task: ((opts.meta && opts.meta.label ? opts.meta.label.split('\n')[0] + ' · ' : '') + String(message).replace(/\s+/g, ' ')).slice(0, 160), at: stamp() }; /* v3.8 rev G: what the bot is working on */ if (!opts.parallel) liveRuns.set(agent, live); // v2.9 rev E: progress everyone can see
   let buf = '', finalText = [], sessionId = chat.sessionId, denials = [], errText = '';
   child.stdout.on('data', d => {
     buf += d; let i;
