@@ -56,6 +56,12 @@ const PORT = 3990 + Math.floor(Math.random() * 9);
 const srv = spawn('node', ['chat-app/server.js'], { cwd: tmp, env: { ...process.env, PORT: String(PORT), PATH: bin + ':' + process.env.PATH, HOME: tmp, TOSHI_WATCH_MS: '2000', TOSHI_UPTIME_MS: '2000', TOSHI_RETRY_MS: '1000', TOSHI_TEST_LOGIN: 'kapil@test.in' } });
 let srvErr = ''; srv.stderr.on('data', d => srvErr += d);
 const fails = []; const check = (ok, what) => { console.log((ok ? '  ✓ ' : '  ✗ ') + what); if (!ok) fails.push(what); };
+{ // v3.8 rev D: the Update app safety check of OLD versions reads the FIRST <script> only: it must be the main page script
+  const html = fs.readFileSync(path.join(ROOT, 'chat-app', 'public', 'index.html'), 'utf8'), js = (html.match(/<script>([\s\S]*?)<\/script>/) || [])[1] || '';
+  const defined = new Set([...js.matchAll(/(?:async\s+)?function\s+([A-Za-z_$][\w$]*)\s*\(|(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=/g)].map(m => m[1] || m[2]));
+  const miss = ['loadAgents', 'loadChat', 'loadSettings', 'loadTeam', 'loadUsage', 'loadSched', 'send'].concat([...js.matchAll(/\b((?:load|open|close)[A-Z]\w*)\s*\(/g)].map(m => m[1])).filter(f => !defined.has(f));
+  check(!miss.length, 'Update safety check (old + new app) passes' + (miss.length ? ': missing ' + miss[0] : ''));
+}
 (async () => {
   await new Promise(r => setTimeout(r, 1500));
   const { chromium } = require('playwright');

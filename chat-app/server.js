@@ -9,7 +9,7 @@ const path = require('path');
 const os = require('os');
 const { spawn, execFile } = require('child_process');
 
-const VERSION = 'v3.8 rev C';
+const VERSION = 'v3.8 rev D';
 const PORT = Number(process.env.PORT || 3737);
 const HOST = process.env.HOST || '127.0.0.1'; // local only; use Tailscale later for MacBook/iPhone
 const PROJECT = path.resolve(__dirname, '..');
@@ -1291,7 +1291,7 @@ function checkNewVersion() {
     const cp = require('child_process');
     cp.execFileSync(process.execPath, ['--check', path.join(PROJECT, 'chat-app', 'server.js')], { stdio: 'pipe' });
     const html = fs.readFileSync(path.join(PUBLIC, 'index.html'), 'utf8');
-    const js = (html.match(/<script>([\s\S]*?)<\/script>/) || [])[1] || '';
+    const js = [...html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/g)].map(m => m[1]).sort((a, b) => b.length - a.length)[0] || ''; // v3.8 rev D: the main (largest) page script
     const f = path.join(os.tmpdir(), 'toshi-page-check.js'); fs.writeFileSync(f, js);
     cp.execFileSync(process.execPath, ['--check', f], { stdio: 'pipe' });
     const defined = new Set([...js.matchAll(/(?:async\s+)?function\s+([A-Za-z_$][\w$]*)\s*\(|(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=/g)].map(m => m[1] || m[2]));
