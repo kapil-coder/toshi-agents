@@ -9,7 +9,7 @@ const path = require('path');
 const os = require('os');
 const { spawn, execFile } = require('child_process');
 
-const VERSION = 'v3.8 rev D';
+const VERSION = 'v3.8 rev E';
 const PORT = Number(process.env.PORT || 3737);
 const HOST = process.env.HOST || '127.0.0.1'; // local only; use Tailscale later for MacBook/iPhone
 const PROJECT = path.resolve(__dirname, '..');
@@ -553,11 +553,20 @@ function listBotFiles(id) {
   walk(root, 0); return out.sort((a, b) => b.mtime - a.mtime).slice(0, 80);
 }
 // path "icloud/x/y.pdf" or a bare file name (newest match in the bot's folder). Guests: only their bot's folder.
+function findByName(root, name) {
+  let best = null, bestT = 0, seen = 0;
+  const walk = (dir, depth) => { let es = []; try { es = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
+    for (const e of es) { if (++seen > 40000) return; if (e.name.startsWith('.')) continue; const f = path.join(dir, e.name);
+      if (e.isDirectory()) { if (depth < 7 && !/^(backup|backups|node_modules|chats|memory)$/i.test(e.name)) walk(f, depth + 1); }
+      else if (e.name === name) { try { const t = fs.statSync(f).mtimeMs; if (t > bestT) { best = f; bestT = t; } } catch {} } } };
+  walk(root, 0); return best;
+}
 function resolveBotFile(id, p, guest) {
   const rootIc = fs.existsSync(ICLOUD) ? fs.realpathSync(ICLOUD) : ICLOUD, botRoot = path.join(rootIc, botDirName(id));
   let full;
   if (/^icloud\//.test(p)) full = path.join(rootIc, p.slice(7));
-  else { const hit = listBotFiles(id).find(f => f.name === path.basename(p)); if (!hit) return null; full = path.join(rootIc, hit.path.slice(7)); }
+  else { // v3.8 rev E: bare file name -> newest match in the bot's folder; for Kapil also anywhere in iCloud (e.g. "ISA - Jodova/…")
+    const nm = path.basename(p); full = findByName(botRoot, nm) || (!guest ? findByName(rootIc, nm) : null); if (!full) return null; }
   try { full = fs.realpathSync(full); } catch { return null; }
   const allowed = guest ? botRoot : rootIc;
   if (!(full === allowed || full.startsWith(allowed + path.sep)) || !VIEW_EXT.test(full)) return null;
@@ -1388,7 +1397,7 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'GET' && url.pathname === '/api/file') { // v3.3: ?agent=&path=  (&dl=1 download, &preview=1 office -> pdf)
       const id = url.searchParams.get('agent') || ''; if (!validAgent(id)) return json(res, 404, { error: 'Unknown agent' });
       const full = resolveBotFile(id, String(url.searchParams.get('path') || ''), !!G);
-      if (!full) return json(res, 404, { error: 'File not found (or not in this bot\'s folder).' });
+      if (!full) { res.writeHead(404, { 'Content-Type': 'text/html; charset=utf-8', 'Content-Security-Policy': 'sandbox' }); return res.end(OFFICE.msgPage('File not found', 'Toshi Bot could not find "' + path.basename(String(url.searchParams.get('path') || '')) + '" in iCloud' + (G ? ' (this bot\'s folder)' : '') + '. It may have been moved or renamed. Ask the bot for the full icloud/… path.')); }
       const send = (f, asName) => {
         const ext = path.extname(f).slice(1).toLowerCase(), h = { 'Content-Type': MIME[ext] || 'application/octet-stream', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' };
         if (url.searchParams.get('dl')) h['Content-Disposition'] = 'attachment; filename="' + path.basename(asName || f).replace(/[^\w.\- ]/g, '_') + '"';

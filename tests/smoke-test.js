@@ -15,6 +15,7 @@ fs.mkdirSync(path.join(tmp, 'icloud', 'linkedin-desk', 'work'), { recursive: tru
 fs.writeFileSync(path.join(tmp, 'icloud', 'linkedin-desk', 'work', 'mock.html'), '<h1>Before After Mock</h1>');
 fs.writeFileSync(path.join(tmp, 'icloud', 'linkedin-desk', 'work', 'report.md'), '# Report\n**ok**');
 fs.mkdirSync(path.join(tmp, 'icloud', 'shared', 'work'), { recursive: true });
+fs.mkdirSync(path.join(tmp, 'icloud', 'ISA - Jodova', 'ISA Submission 01-12-2026'), { recursive: true }); fs.writeFileSync(path.join(tmp, 'icloud', 'ISA - Jodova', 'ISA Submission 01-12-2026', 'TRAC-PSD-RAMS-002_vE.pdf'), '%PDF-1.4 test');
 { // v3.8 rev C: a small real .xlsx (shared string, number, date cell) built with a tiny stored-zip writer
   const zlib = require('zlib'), ents = [];
   const add = (name, txt) => ents.push({ name, data: Buffer.from(txt) });
@@ -365,6 +366,10 @@ const fails = []; const check = (ok, what) => { console.log((ok ? '  ✓ ' : '  
     // v3.8 rev C: Excel preview without LibreOffice (values, dd-mm-yyyy dates)
     const xp = await p.evaluate(() => fetch('/api/file?agent=linkedin-desk&path=icloud/linkedin-desk/work/deals.xlsx&preview=1').then(async r => [r.status, r.headers.get('content-type'), await r.text()]));
     check(xp[0] === 200 && /text\/html/.test(xp[1]) && xp[2].includes('Rivanshi Hospitality') && xp[2].includes('Bina team') && xp[2].includes('15000') && xp[2].includes('30-11-2026'), 'Excel preview built in (text, number, date dd-mm-yyyy)');
+    // v3.8 rev E: a bare file name the bot wrote is found anywhere in iCloud (owner only)
+    const fb = await p.evaluate(() => fetch('/api/file?agent=linkedin-desk&path=TRAC-PSD-RAMS-002_vE.pdf').then(r => r.status));
+    const nf = await p.evaluate(() => fetch('/api/file?agent=linkedin-desk&path=nothing_here.pdf').then(async r => [r.status, r.headers.get('content-type')]));
+    check(fb === 200 && nf[0] === 404 && /text\/html/.test(nf[1]), 'Kholo finds a bare file name anywhere in iCloud; friendly not-found page');
     // v3.8 phone = Design A: bot list screen -> full-screen chat -> back
     { const mctx = await b.newContext({ viewport: { width: 390, height: 664 }, isMobile: true, hasTouch: true }); const mp = await mctx.newPage(); mp.on('pageerror', e => errs.push('phone: ' + e.message));
       await mp.goto(`http://localhost:${PORT}`); await mp.waitForTimeout(1200);
