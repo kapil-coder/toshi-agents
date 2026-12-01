@@ -266,6 +266,13 @@ const fails = []; const check = (ok, what) => { console.log((ok ? '  ✓ ' : '  
     await p.waitForTimeout(600); const st0 = await p.evaluate(() => document.getElementById('msgs').scrollTop);
     await p.waitForTimeout(8500); const st1 = await p.evaluate(() => ({ top: document.getElementById('msgs').scrollTop, done: document.getElementById('msgs').textContent.includes('all done') }));
     check(st1.done && Math.abs(st1.top - st0) < 5, 'Own task: reading position kept when the reply arrives');
+    // v3.8 rev H: far up -> '⬇ Neeche jao' button; back after a 2+ min gap -> opens at the latest message
+    { const mb2 = await p.locator('#msgs').boundingBox(); await p.mouse.move(mb2.x + mb2.width / 2, mb2.y + mb2.height / 2);
+      for (let i = 0; i < 12; i++) { await p.mouse.wheel(0, -400); await p.waitForTimeout(60); } await p.waitForTimeout(400);
+      const pl = await p.evaluate(() => [!document.getElementById('newPill').hidden, document.getElementById('newPill').textContent]);
+      check(pl[0] && /Neeche|Naya/.test(pl[1]), 'Far up: ⬇ jump button shows');
+      await p.evaluate(() => { hiddenAt = Date.now() - 200000; lastFull = 0; wakeRefresh(); }); await p.waitForTimeout(1800);
+      check(await p.evaluate(() => atBottom()), 'Back after a gap: chat opens at the latest message'); }
     // v3.8 rev G: the bot is busy with another task -> your message is queued and the bar shows what runs now
     p.evaluate(() => fetch('/api/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ agent: 'linkedin-desk', message: 'slowprogress OTHER DEVICE TASK' }) }).then(r => r.text()));
     await p.waitForTimeout(5000);

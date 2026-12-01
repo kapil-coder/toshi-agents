@@ -13,7 +13,7 @@
 <meta name="theme-color" content="#16202f">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&family=Manrope:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap">
 <style>
-/* Toshi Bot Chat App v3.8 rev G (02-12-2026). Same look as the approved mock. */
+/* Toshi Bot Chat App v3.8 rev H (03-12-2026). Same look as the approved mock. */
 :root{
   --bg:#eef1f6; --surface:#ffffff; --surface-2:#f4f6fa; --line:#d9deea;
   --fg:#16202f; --muted:#5d6a80; --accent:#e58a1f; --accent-ink:#ffffff;
@@ -703,7 +703,7 @@ function scroll(force) {
   if (force || forceBottom || atBottom() || m.dataset.follow === '1') { m.scrollTop = m.scrollHeight; m.dataset.follow = '1'; hidePill(); }
   else showPill();
 }
-function showPill() { const p = $('newPill'); if (p) p.hidden = false; }
+function showPill(jump) { const p = $('newPill'); if (!p) return; if (!jump || p.hidden) p.textContent = jump ? '⬇ Neeche jao' : '⬇ Naya jawab aaya'; p.hidden = false; } // v3.8 rev H: also a plain jump button when far up
 function hidePill() { const p = $('newPill'); if (p) p.hidden = true; }
 
 // ---------- v1.8 groups ----------
@@ -1129,7 +1129,7 @@ $('stopBtn').onclick = () => fetch('/api/stop', { method: 'POST', headers: { 'Co
 const isPhone = () => window.matchMedia('(max-width:900px)').matches;
 const CLASSIC = (() => { try { return localStorage.getItem('layout') === 'classic'; } catch { return false; } })(); // v3.8 rev B: Classic layout per device
 function setView(v) { document.body.classList.toggle('mlist', v === 'list'); document.body.classList.toggle('mchat', v === 'chat'); if (v === 'list') { closeMenu(); loadAgentsQuiet().catch(() => {}); } }
-function openChatView() { if (CLASSIC || document.body.classList.contains('mchat')) return; setView('chat'); if (isPhone()) try { history.pushState({ toshi: 'chat' }, ''); } catch {} }
+function openChatView() { if (CLASSIC || document.body.classList.contains('mchat')) return; setView('chat'); forceBottom = true; setTimeout(() => scroll(true), 50); if (isPhone()) try { history.pushState({ toshi: 'chat' }, ''); } catch {} }
 function closeMenu() { const h = document.querySelector('.chathead'); if (h) h.classList.remove('menuopen'); }
 {
   const head = document.querySelector('.chathead'), hb = document.querySelector('.headbtns');
@@ -1155,7 +1155,8 @@ function closeMenu() { const h = document.querySelector('.chathead'); if (h) h.c
   let userAt = 0; const mark = () => { userAt = Date.now(); }; // only YOUR scrolling hides the header (not new replies auto-scrolling)
   ['wheel', 'touchmove', 'keydown'].forEach(ev => $('msgs').addEventListener(ev, mark, { passive: true }));
   $('msgs').addEventListener('scroll', () => { const t = $('msgs').scrollTop;
-    if (Date.now() - userAt <= 400) { const m = $('msgs'); if (atBottom()) m.dataset.follow = '1'; else { forceBottom = false; m.dataset.follow = '0'; } } // v3.8 rev F: once YOU scroll up, new text never pulls you down (also during your own running task)
+    if (Date.now() - userAt <= 400) { const m = $('msgs'); if (atBottom()) m.dataset.follow = '1'; else { forceBottom = false; m.dataset.follow = '0'; } }
+    { const m = $('msgs'); if (atBottom()) hidePill(); else if (m.scrollHeight - m.scrollTop - m.clientHeight > m.clientHeight * 1.5) showPill(true); } // v3.8 rev F: once YOU scroll up, new text never pulls you down (also during your own running task)
     if (head.classList.contains('menuopen') || Date.now() - userAt > 400) { lastTop = t; if (t < 40) chat.classList.remove('hidehead'); return; }
     if (t > lastTop + 12 && t > 80) chat.classList.add('hidehead'); else if (t < lastTop - 12 || t < 40) chat.classList.remove('hidehead'); lastTop = t; }, { passive: true });
 }
@@ -1241,7 +1242,9 @@ async function poll() {
 setInterval(poll, 4000);
 // v3.2 rev B: coming back to this tab / window -> refresh everything at once (browsers slow down hidden tabs)
 let lastFull = Date.now();
-function wakeRefresh() { if (document.hidden || Date.now() - lastFull < 2000) return; lastFull = Date.now(); loadAgents().catch(() => {}); loadSched().catch(() => {}); }
+let hiddenAt = 0; document.addEventListener('visibilitychange', () => { if (document.hidden) hiddenAt = Date.now(); });
+function wakeRefresh() { if (document.hidden || Date.now() - lastFull < 2000) return; lastFull = Date.now(); if (hiddenAt && Date.now() - hiddenAt > 120000) { forceBottom = true; hiddenAt = 0; } // v3.8 rev H: back after 2+ min -> open at the latest message
+  loadAgents().catch(() => {}); loadSched().catch(() => {}); }
 document.addEventListener('visibilitychange', wakeRefresh); window.addEventListener('focus', wakeRefresh); window.addEventListener('pageshow', wakeRefresh);
 setInterval(() => { if (!document.hidden && !busyAgents.has(cur) && $('overlay').hidden && $('auto').hidden && Date.now() - lastFull > 60000) { lastFull = Date.now(); loadAgents().catch(() => {}); } }, 15000); // safety net: full refresh every minute
 
