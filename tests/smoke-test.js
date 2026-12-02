@@ -9,6 +9,7 @@ execSync(`cp -a "${ROOT}/." "${tmp}/"`); fs.rmSync(path.join(tmp, '.git'), { rec
 // v1.9 rev B: on the Mac, icloud/ is a LINK to the real iCloud data. Never let the test touch it.
 try { if (fs.lstatSync(path.join(tmp, 'icloud')).isSymbolicLink()) fs.unlinkSync(path.join(tmp, 'icloud')); else fs.rmSync(path.join(tmp, 'icloud'), { recursive: true, force: true }); } catch {}
 fs.mkdirSync(path.join(tmp, 'icloud'), { recursive: true });
+fs.writeFileSync(path.join(tmp, '.claude', 'agents', 'suzuki-bot.md'), '---\nname: suzuki-bot\ndescription:\nmodel: inherit\n---\nYou are **Suzuki Bot** for plant quotes.\n'); // v3.8 rev L: broken agent file
 if (!fs.realpathSync(path.join(tmp, 'icloud')).startsWith(fs.realpathSync(tmp))) { console.error('STOP: test data folder is not private. Not running.'); process.exit(2); }
 // two disabled-by-time schedules for one bot (times far from now never fire: the test runs < 2 min) -> one compact panel line
 fs.mkdirSync(path.join(tmp, 'icloud', 'linkedin-desk', 'work'), { recursive: true });
@@ -72,6 +73,9 @@ const fails = []; const check = (ok, what) => { console.log((ok ? '  ✓ ' : '  
   try {
     await p.goto(`http://localhost:${PORT}`); await p.waitForTimeout(1000);
     check((await p.locator('#side .agent').count()) >= 3, 'Sidebar shows agents');
+    { const ag = await p.evaluate(() => fetch('/api/agents').then(r => r.json()).then(l => l.find(a => a.id === 'suzuki-bot')));
+      const ft = fs.readFileSync(path.join(tmp, '.claude', 'agents', 'suzuki-bot.md'), 'utf8');
+      check(ag && /Suzuki Bot/.test(ag.description) && /^description: "Suzuki Bot/m.test(ft) && /^model: inherit$/m.test(ft), 'Broken bot file (empty description) repaired automatically'); }
     // v1.7 search + pin
     await p.fill('#agentQ', 'linkedin'); await p.waitForTimeout(200);
     const vis = await p.locator('#side .agent[data-id]:visible').count();

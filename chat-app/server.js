@@ -9,7 +9,7 @@ const path = require('path');
 const os = require('os');
 const { spawn, execFile } = require('child_process');
 
-const VERSION = 'v3.8 rev K';
+const VERSION = 'v3.8 rev L';
 const PORT = Number(process.env.PORT || 3737);
 const HOST = process.env.HOST || '127.0.0.1'; // local only; use Tailscale later for MacBook/iPhone
 const PROJECT = path.resolve(__dirname, '..');
@@ -103,13 +103,33 @@ function listAgents() {
   const names = readSettingsSafe().names || {};
   return listAgentsRaw().map(a => names[a.id] ? { ...a, name: names[a.id] } : a);
 }
+// v3.8 rev L: an agent file with a missing name / empty description is skipped by Claude Code ("Agent not found").
+// Repair it once: name = file name, description = the bot's title / first line of its instructions.
+function repairAgentFile(file) {
+  let txt = ''; try { txt = fs.readFileSync(file, 'utf8').replace(/\r\n/g, '\n'); } catch { return ''; }
+  const id = path.basename(file, '.md'); let m = txt.match(/^---\n([\s\S]*?)\n---\n?/), fm = m ? m[1] : '', body = m ? txt.slice(m[0].length) : txt;
+  const val = k => { const r = new RegExp('^' + k + ':[ \\t]*(.*)$', 'm').exec(fm); if (!r) return null; let v = r[1].trim();
+    if (/^[|>][-+]?$/.test(v)) { const after = fm.slice(r.index + r[0].length).split('\n'); const lines = []; for (const l of after.slice(1)) { if (/^\s+\S/.test(l)) lines.push(l.trim()); else if (l.trim()) break; } v = lines.join(' '); }
+    return v.replace(/^["']|["']$/g, ''); };
+  let name = val('name'), desc = val('description'), changed = false;
+  if (!name) { name = id; changed = true; }
+  if (!desc) { const title = (body.match(/You are \*\*(.+?)\*\*/) || [])[1]; const first = body.split('\n').map(l => l.replace(/^[#>*\-\s]+/, '').replace(/\*\*/g, '').trim()).find(l => l.length > 8) || '';
+    desc = ((title ? title + ': ' : '') + first).slice(0, 220) || (id + ' bot'); changed = true; }
+  else if (/^[|>]/.test((/^description:[ \t]*(.*)$/m.exec(fm) || [])[1] || '')) changed = true; // block style -> one line
+  if (!changed) return txt;
+  const clean = []; let skipping = false;
+  for (const l of fm.split('\n')) { if (/^(name|description):/.test(l)) { skipping = true; continue; } if (skipping && /^\s+\S/.test(l)) continue; skipping = false; clean.push(l); }
+  const out = '---\nname: ' + name + '\ndescription: "' + desc.replace(/\\/g, '').replace(/"/g, "'") + '"\n' + clean.filter(l => l.trim()).join('\n') + (clean.some(l => l.trim()) ? '\n' : '') + '---\n' + body;
+  try { const bk = path.join(ICLOUD, 'backups'); fs.mkdirSync(bk, { recursive: true }); fs.writeFileSync(path.join(bk, 'agent-' + id + '-' + Date.now() + '.md'), txt); fs.writeFileSync(file, out); console.log('repaired agent file', id); } catch { return txt; }
+  return out;
+}
 function listAgentsRaw() {
   const out = [{ id: 'mr-c', name: 'Mr. C', description: 'Main assistant. Picks the right agent for you.', paused: false }];
   if (!fs.existsSync(AGENTS_DIR)) return out;
   for (const f of fs.readdirSync(AGENTS_DIR).filter(f => f.endsWith('.md')).sort()) {
-    const txt = fs.readFileSync(path.join(AGENTS_DIR, f), 'utf8');
+    const txt = repairAgentFile(path.join(AGENTS_DIR, f));
     const fm = (txt.match(/^---\n([\s\S]*?)\n---/) || [])[1] || '';
-    const get = k => ((fm.match(new RegExp('^' + k + ':\\s*(.*)$', 'm')) || [])[1] || '').trim();
+    const get = k => ((fm.match(new RegExp('^' + k + ':[ \\t]*(.*)$', 'm')) || [])[1] || '').trim().replace(/^["']|["']$/g, ''); // v3.8 rev L: [ \t]* (a blank value must not swallow the next line)
     const id = get('name') || f.replace(/\.md$/, '');
     const title = (txt.match(/You are \*\*(.+?)\*\*/) || [])[1];
     out.push({
@@ -271,7 +291,9 @@ function runClaude(agent, message, opts, onEvent) {
     else if (!denials.length && child._stopped) c.messages.push({ who: 'bot', text: '⏸ Stopped here on your request. Work done so far is kept.', at: stamp() });
     else if (!denials.length) {
       const why = (errText || '').trim().split('\n').filter(Boolean).slice(-3).join(' ').slice(-400);
-      c.messages.push({ who: 'bot', text: '⚠️ ' + (code === 0 ? 'Finished without a reply.' : 'Could not run (code ' + code + ').') + (why ? ' Reason: ' + why : ''), at: stamp() });
+      const noAgent = /Agent .{0,80}not found/i.test(errText);
+      c.messages.push({ who: 'bot', text: noAgent ? '⚠️ This bot\'s setup file was not accepted by Claude Code (name / description missing). Toshi Bot has repaired it: tap ↻ Dobara chalao. If it repeats, ask Mr. C to check .claude/agents/' + agent + '.md.' : '⚠️ ' + (code === 0 ? 'Finished without a reply.' : 'Could not run (code ' + code + ').') + (why ? ' Reason: ' + why : ''), at: stamp() });
+      if (noAgent) { try { repairAgentFile(path.join(AGENTS_DIR, agent + '.md')); } catch {} }
       if (opts.kind && opts.kind !== 'chat') notify('Toshi Bot: ' + agentName(agent) + ' could not run', 'Open the app to see the reason.');
     }
     if (denials.length) c.pending = denials; else delete c.pending;
