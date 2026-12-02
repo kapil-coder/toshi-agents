@@ -1,5 +1,6 @@
 #!/bin/bash
-# Toshi Bot guard hook v0.6 rev A (11-11-2026)
+# Toshi Bot guard hook v0.7 rev A (02-12-2026)
+# v0.7: Google Calendar (Kapil 02-12-2026): all bots may create / update events, reminders, RSVPs without a card. Deleting an event still asks.
 # v0.6: Zoho Books drafts (Kapil 11-11-2026): bots may create/edit estimates, sales orders, POs, invoices (draft, not sent),
 #       contacts and items when TOSHI_ZOHO_DRAFTS=1 (Settings toggle). Payments/expenses ask; deletes blocked; Zoho CRM read-only.
 # v0.5: Prabhu ToshiCrm connector tools allowed (Kapil option B: read + create/update; the connector has no delete tool).
@@ -94,6 +95,16 @@ case "$t" in
   *apollo*)
     if printf '%s' "$t" | grep -Eq 'create|update|add|remove|approve|purchase|merge'; then
       decide ask "Toshi rule book: Apollo write, Kapil must approve: $tool"
+    fi
+    ;;
+esac
+
+# 3b. Google Calendar events and reminders: allowed for all bots (v0.7). Delete was already sent to "ask" above.
+case "$t" in
+  *calendar*)
+    op="${t##*__}"
+    if printf '%s' "$op" | grep -Eq '^(create_event|update_event|respond_to_event|suggest_time|quick_add|create_reminder)'; then
+      decide allow "Kapil 02-12-2026: Calendar events/reminders allowed for all bots: $tool"
     fi
     ;;
 esac
