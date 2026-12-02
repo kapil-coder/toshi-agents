@@ -396,6 +396,10 @@ const fails = []; const check = (ok, what) => { console.log((ok ? '  ✓ ' : '  
     check(fb === 200 && nf[0] === 404 && /text\/html/.test(nf[1]), 'Kholo finds a bare file name anywhere in iCloud; friendly not-found page');
     const dd = await p.evaluate(() => fetch('/api/file?agent=linkedin-desk&path=C-009_Annex_vB.xlsx').then(r => r.status));
     check(dd === 200, 'Kholo also finds bot files outside iCloud (e.g. Documents)');
+    { const odir = fs.mkdtempSync(path.join(os.tmpdir(), 'toshi-outside-')), of = path.join(odir, 'C-010_vB_SAM_MOCK.pdf'); fs.writeFileSync(of, '%PDF-1.4');
+      await p.evaluate(f => fetch('/api/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ agent: 'investor-desk', message: 'writetest ' + f }) }).then(r => r.text()), of);
+      const ws = await p.evaluate(() => fetch('/api/file?agent=investor-desk&path=C-010_vB_SAM_MOCK.pdf').then(r => r.status));
+      check(ws === 200, 'Kholo opens a file at the exact place the bot wrote it (any folder)'); fs.rmSync(odir, { recursive: true, force: true }); }
     // v3.8 phone = Design A: bot list screen -> full-screen chat -> back
     { const mctx = await b.newContext({ viewport: { width: 390, height: 664 }, isMobile: true, hasTouch: true }); const mp = await mctx.newPage(); mp.on('pageerror', e => errs.push('phone: ' + e.message));
       await mp.goto(`http://localhost:${PORT}`); await mp.waitForTimeout(1200);

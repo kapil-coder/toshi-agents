@@ -9,7 +9,7 @@ const path = require('path');
 const os = require('os');
 const { spawn, execFile } = require('child_process');
 
-const VERSION = 'v3.8 rev J';
+const VERSION = 'v3.8 rev K';
 const PORT = Number(process.env.PORT || 3737);
 const HOST = process.env.HOST || '127.0.0.1'; // local only; use Tailscale later for MacBook/iPhone
 const PROJECT = path.resolve(__dirname, '..');
@@ -237,7 +237,7 @@ function runClaude(agent, message, opts, onEvent) {
       if (ev.type === 'assistant' && ev.message && Array.isArray(ev.message.content)) {
         for (const c of ev.message.content) {
           if (c.type === 'text' && c.text.trim()) { const v = saveRunFailLines(agent, message, opts, saveMetricsLines(agent, saveGuestApprovedLines(agent, saveSubmitLines(agent, saveScheduleLines(agent, saveMemoryLines(agent, c.text)), opts.guest), gApprove ? opts.guest : ''), opts.guest)); if (v.trim()) { finalText.push(v); live.texts.push(v.slice(0, 1500)); if (live.texts.length > 40) live.texts.shift(); onEvent({ t: 'text', v }); } }
-          if (c.type === 'tool_use') { live.tool = toolLabel(c.name); onEvent({ t: 'tool', v: toolLabel(c.name) }); if (isSendCall(agent, c.name, c.input)) logSend(agent, c.name, c.input); }
+          if (c.type === 'tool_use') { recordFiles(agent, c.name, c.input); live.tool = toolLabel(c.name); onEvent({ t: 'tool', v: toolLabel(c.name) }); if (isSendCall(agent, c.name, c.input)) logSend(agent, c.name, c.input); }
         }
       }
       if (ev.type === 'result') {
@@ -550,9 +550,29 @@ function listBotFiles(id) {
     for (const e of es) { if (e.name.startsWith('.')) continue; const f = path.join(dir, e.name);
       if (e.isDirectory()) { if (depth < 4 && !/^(backup|backups|node_modules)$/i.test(e.name)) walk(f, depth + 1); }
       else if (VIEW_EXT.test(e.name)) { try { const st = fs.statSync(f); out.push({ path: 'icloud/' + path.relative(ICLOUD, f).split(path.sep).join('/'), name: e.name, size: st.size, mtime: st.mtimeMs }); } catch {} } } };
-  walk(root, 0); return out.sort((a, b) => b.mtime - a.mtime).slice(0, 80);
+  walk(root, 0);
+  // v3.8 rev K: plus the files this bot wrote anywhere else (from its own tool calls), opened by name
+  const have = new Set(out.map(f => f.name));
+  for (const [nm, l] of Object.entries(typeof filesIdx === 'object' ? filesIdx : {})) { const x = l.find(y => y.a === id); if (!x || have.has(nm)) continue; try { const st = fs.statSync(x.p); out.push({ path: nm, name: nm, size: st.size, mtime: st.mtimeMs }); } catch {} }
+  return out.sort((a, b) => b.mtime - a.mtime).slice(0, 80);
 }
 // path "icloud/x/y.pdf" or a bare file name (newest match in the bot's folder). Guests: only their bot's folder.
+// v3.8 rev K: remember the real place of every file a bot writes (from its own Write / Edit / Bash calls), so Kholo never has to guess
+const FILES_INDEX = path.join(ICLOUD, 'files-index.json');
+let filesIdx = (() => { try { return JSON.parse(fs.readFileSync(FILES_INDEX, 'utf8')); } catch { return {}; } })(); // name -> [{ p, a, at }]
+let filesIdxDirty = false; setInterval(() => { if (!filesIdxDirty) return; filesIdxDirty = false; try { const keys = Object.keys(filesIdx); if (keys.length > 3000) for (const k of keys.slice(0, keys.length - 3000)) delete filesIdx[k]; fs.writeFileSync(FILES_INDEX, JSON.stringify(filesIdx)); } catch {} }, 5000);
+function recordFiles(agent, tool, input) {
+  try {
+    const found = [];
+    if (input && typeof input.file_path === 'string') found.push(input.file_path);
+    if (input && typeof input.notebook_path === 'string') found.push(input.notebook_path);
+    if (/^Bash$/.test(tool) && input && typeof input.command === 'string') for (const m of input.command.matchAll(/(?:"([^"]+)"|'([^']+)'|(\S+))/g)) { const t = m[1] || m[2] || m[3]; if (t && VIEW_EXT.test(t) && t.length < 600) found.push(t); }
+    for (let f of found) { f = f.replace(/^~(?=\/)/, os.homedir()); if (!path.isAbsolute(f)) f = path.join(PROJECT, f); const nm = path.basename(f); if (!VIEW_EXT.test(nm)) continue;
+      const l = (filesIdx[nm] || []).filter(x => x.p !== f); l.unshift({ p: f, a: agent, at: Date.now() }); delete filesIdx[nm]; filesIdx[nm] = l.slice(0, 5); filesIdxDirty = true; }
+  } catch {}
+}
+function indexedPath(nm, agent, guest) { const l = (filesIdx[nm] || []).filter(x => (!guest || x.a === agent) && fs.existsSync(x.p)); return l.length ? l[0].p : null; }
+
 // v3.8 rev I: find a file the bot named. Follows folder links, goes deep, and (for Kapil) also looks in the bot work folder,
 // Documents, Desktop, Downloads and cloud drives. iCloud "not downloaded" files (.name.icloud) are fetched with brctl.
 const SKIP_DIRS = /^(backup|backups|node_modules|chats|memory|\.git|Library|Caches|\.Trash)$/i;
@@ -578,13 +598,16 @@ function resolveBotFile(id, p, guest) {
   if (/^icloud\//.test(p)) full = path.join(rootIc, p.slice(7));
   else { // bare file name -> newest match in the bot's folder; for Kapil also everywhere he keeps work (cached 10 min)
     const nm = path.basename(p); const c = findCache.get(nm);
-    if (c && Date.now() - c.at < 600e3 && fs.existsSync(c.path)) full = c.path;
+    const ip = indexedPath(nm, id, guest);
+    if (ip) full = ip;
+    else if (c && Date.now() - c.at < 600e3 && fs.existsSync(c.path)) full = c.path;
     else { full = findByName(botRoot, nm); if (!full && !guest) for (const r of ownerRoots()) { full = findByName(r, nm); if (full) break; } if (full) findCache.set(nm, { at: Date.now(), path: full }); }
     if (!full) return null; }
   if (full.endsWith('.icloud')) { execFile('brctl', ['download', full], () => {}); return { downloading: path.basename(p) }; }
   try { full = fs.realpathSync(full); } catch { return null; }
   const allowed = guest ? [botRoot] : ownerRoots().concat([rootIc]);
-  if (!allowed.some(a => full === a || full.startsWith(a + path.sep)) || !VIEW_EXT.test(full)) return null;
+  const recorded = !guest && (filesIdx[path.basename(full)] || []).some(x => { try { return fs.realpathSync(x.p) === full; } catch { return false; } });
+  if (!(recorded || allowed.some(a => full === a || full.startsWith(a + path.sep))) || !VIEW_EXT.test(full)) return null;
   return full;
 }
 const SOFFICE = ['/Applications/LibreOffice.app/Contents/MacOS/soffice', '/opt/homebrew/bin/soffice', '/usr/local/bin/soffice', 'soffice'];
@@ -1407,13 +1430,17 @@ const server = http.createServer(async (req, res) => {
     }
     if (req.method === 'GET' && url.pathname === '/api/files') { // v3.3
       const id = url.searchParams.get('agent') || ''; if (!validAgent(id)) return json(res, 404, { error: 'Unknown agent' });
-      return json(res, 200, listBotFiles(id));
+      return json(res, 200, listBotFiles(id).filter(f => !G || f.path.startsWith("icloud/"))); // guests: only their bot folder
     }
     if (req.method === 'GET' && url.pathname === '/api/file') { // v3.3: ?agent=&path=  (&dl=1 download, &preview=1 office -> pdf)
       const id = url.searchParams.get('agent') || ''; if (!validAgent(id)) return json(res, 404, { error: 'Unknown agent' });
       const full = resolveBotFile(id, String(url.searchParams.get('path') || ''), !!G);
       if (full && full.downloading) { res.writeHead(202, { 'Content-Type': 'text/html; charset=utf-8', 'Content-Security-Policy': 'sandbox' }); return res.end(OFFICE.msgPage('Downloading from iCloud', '"' + full.downloading + '" is in iCloud but not on the Mac mini yet. Download has started; tap Kholo again in about a minute.')); }
-      if (!full) { res.writeHead(404, { 'Content-Type': 'text/html; charset=utf-8', 'Content-Security-Policy': 'sandbox' }); return res.end(OFFICE.msgPage('File not found', 'Toshi Bot could not find "' + path.basename(String(url.searchParams.get('path') || '')) + '" in iCloud' + (G ? ' (this bot\'s folder)' : '') + '. It may have been moved or renamed. Ask the bot for the full icloud/… path.')); }
+      if (!full) { // v3.8 rev K: suggest files with a similar name the bot really wrote
+        const want = path.basename(String(url.searchParams.get('path') || '')), key = want.replace(/\.[^.]+$/, '').slice(0, 14).toLowerCase();
+        const near = key.length >= 5 ? Object.keys(filesIdx).filter(n => n.toLowerCase().includes(key) && n !== want && (!G || (filesIdx[n] || []).some(x => x.a === id))).slice(-6).reverse() : [];
+        if (near.length) { res.writeHead(404, { 'Content-Type': 'text/html; charset=utf-8', 'Content-Security-Policy': 'sandbox' }); return res.end(OFFICE.msgPage('File not found', '"' + want + '" was not found. Files with a similar name that the bot made: ' + near.join(' · ') + ' (tap Files 📁 to open them).')); }
+        res.writeHead(404, { 'Content-Type': 'text/html; charset=utf-8', 'Content-Security-Policy': 'sandbox' }); return res.end(OFFICE.msgPage('File not found', 'Toshi Bot could not find "' + path.basename(String(url.searchParams.get('path') || '')) + '" in iCloud' + (G ? ' (this bot\'s folder)' : '') + '. It may have been moved or renamed. Ask the bot for the full icloud/… path.')); }
       const send = (f, asName) => {
         const ext = path.extname(f).slice(1).toLowerCase(), h = { 'Content-Type': MIME[ext] || 'application/octet-stream', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' };
         if (url.searchParams.get('dl')) h['Content-Disposition'] = 'attachment; filename="' + path.basename(asName || f).replace(/[^\w.\- ]/g, '_') + '"';
