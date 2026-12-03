@@ -13,7 +13,7 @@
 <meta name="theme-color" content="#16202f">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&family=Manrope:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap">
 <style>
-/* Toshi Bot Chat App v3.8 rev M (03-12-2026). Same look as the approved mock. */
+/* Toshi Bot Chat App v3.9 rev A (03-12-2026). Same look as the approved mock. */
 :root{
   --bg:#eef1f6; --surface:#ffffff; --surface-2:#f4f6fa; --line:#d9deea;
   --fg:#16202f; --muted:#5d6a80; --accent:#e58a1f; --accent-ink:#ffffff;
@@ -181,6 +181,10 @@ body.guest .app{grid-template-columns:240px minmax(0,1fr)}
 .side mark{background:rgba(245,195,59,.45);color:inherit;border-radius:3px}
 .side .nores{font-size:12px;color:var(--muted);padding:6px 8px}
 .pinbtn{border:1px solid var(--line);background:none;border-radius:8px;padding:2px 8px;font-size:12px;cursor:pointer;color:inherit;margin-left:6px;vertical-align:middle}
+.replychip{margin:0 16px 6px;display:flex;gap:8px;align-items:center;border-left:3px solid var(--accent);background:var(--surface-2);border-radius:8px;padding:5px 10px;font-size:12.5px}.replychip span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.replychip button{border:0;background:none;cursor:pointer;font-size:14px}
+.m .rq{display:block;border-left:3px solid rgba(255,255,255,.55);background:rgba(255,255,255,.12);border-radius:6px;padding:3px 7px;font-size:12px;margin-bottom:5px;cursor:pointer;white-space:normal}
+.steps{border:1px solid var(--line);border-radius:10px;padding:6px 10px;margin:4px 0;font-size:12.5px;background:var(--surface)}.steps .sh{display:flex;justify-content:space-between;color:var(--muted);font-size:12px;cursor:pointer}.steps .st{display:flex;gap:6px;padding:1px 0}.steps .st.now{color:#a46b00;font-weight:600}.steps.closed .st{display:none}
+.m details.stepsdone{margin-top:6px;font-size:12px;color:var(--muted)}.m details.stepsdone div{padding:1px 0}
 .workbar{margin:0 16px 6px;border:1px solid var(--accent);background:rgba(47,158,127,.08);border-radius:10px;padding:5px 10px;font-size:12.5px;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .queue.flash{outline:3px solid #e0b44a}
 .m.flashm{outline:3px solid var(--accent)}
@@ -400,6 +404,7 @@ label:has(> input[type=checkbox]:checked){color:var(--fg)}
       <div class="viewer" id="viewer" hidden><div class="vbar"><b id="vName">Files</b><a id="vDl" class="btn" download>⬇ Download</a><a id="vNew" class="btn" target="_blank" rel="noopener">↗ New tab</a><button type="button" class="btn" id="vShare">📤 Share</button><button type="button" class="btn" id="vList">📁 Files</button><button type="button" class="btn" id="vX">✕</button></div><div class="vbody" id="vBody"></div></div>
       <button type="button" class="newpill" id="newPill" hidden>⬇ Naya jawab aaya</button>
       <div class="files" id="files"></div>
+      <div class="replychip" id="replyChip" hidden><span id="replyQ"></span><button type="button" id="replyX" title="Cancel reply">✕</button></div>
       <div class="workbar" id="workBar" hidden title="Tap to see this message in the chat"></div>
       <div class="queue" id="queue" hidden></div>
       <form class="composer" id="form">
@@ -638,7 +643,7 @@ function showWork() {
   b.hidden = !isBusy() || !t; if (!b.hidden) b.textContent = '⚙️ Bot abhi is par kaam kar raha hai: “' + t + '”' + (curLive && curLive.tool && !busyAgents.has(cur) ? ' · ' + curLive.tool : '');
 }
 $('workBar').onclick = () => { const t = (busyAgents.has(cur) ? workTask[cur] : curLive && curLive.task) || ''; const key = t.split(' · ').pop().slice(0, 30); const me = [...document.querySelectorAll('#msgs .m.me')].reverse().find(e => e.textContent.replace(/\s+/g, ' ').includes(key)); if (me) { me.scrollIntoView({ block: 'center', behavior: 'smooth' }); me.classList.add('flashm'); setTimeout(() => me.classList.remove('flashm'), 2000); } };
-function syncSend() { showWork(); $('sendBtn').disabled = false; $('sendBtn').textContent = isBusy() ? 'Queue' : 'Send'; $('sendBtn').title = isBusy() ? 'Bot is working: this goes in the queue and runs next' : ''; $('stopBtn').hidden = !isBusy(); $('parBtn').hidden = $('steerBtn').hidden = !isBusy(); }
+function syncSend() { showWork(); $('sendBtn').disabled = false; $('sendBtn').textContent = (typeof replyTo !== 'undefined' && replyTo) ? (isBusy() ? '↩ Reply now' : '↩ Reply') : isBusy() ? 'Queue' : 'Send'; $('sendBtn').title = isBusy() ? 'Bot is working: this goes in the queue and runs next' : ''; $('stopBtn').hidden = !isBusy(); $('parBtn').hidden = $('steerBtn').hidden = !isBusy(); }
 // ---------- v1.6 message queue ----------
 let queueNow = [], pendingNow = 0;
 function showQueue(q, pend) {
@@ -840,7 +845,7 @@ function showHeader() {
   $('inp').placeholder = isPhone() ? 'Message…' : 'Message ' + a.name + '…';
   $('pinBtn').textContent = a.pinned ? '⭐ Pinned' : '☆ Pin'; $('pinBtn').title = a.pinned ? 'Unpin' : 'Pin this bot to the top of the list';
 }
-const liveSig = d => d.live ? (d.live.texts || []).length + '|' + (d.live.tool || '') : '';
+const liveSig = d => d.live ? (d.live.texts || []).length + '|' + (d.live.tool || '') + '|' + (d.live.steps || []).length : '';
 const qSig = d => (d.queue || []).map(x => x.id + x.text.length).join(',');
 async function loadChat(pre) {
   const want = cur; // v3.5 rev B: an older, slower answer must never paint over the bot you switched to
@@ -858,11 +863,12 @@ async function loadChat(pre) {
     const e = el('div', 'empty'); e.append(el('b', null, 'Namaste Kapil ji'), el('span', null, 'Type, speak 🎤, paste or attach 📎. Bots send when you ask (auto-send); deletes still wait for your Haan.'));
     m.append(e);
   }
-  d.messages.forEach((x, i) => addMsg(x.who, x.text, x.at, { idx: i, vote: x.vote, by: x.by, side: x.side }));
+  d.messages.forEach((x, i) => addMsg(x.who, x.text, x.at, { idx: i, vote: x.vote, by: x.by, side: x.side, steps: x.steps, dur: x.dur }));
   if (d.pending && d.pending.length) addApproval(d.pending);
   $('allowList').textContent = d.allow.length ? d.allow.map(label).join(', ') : 'None yet';
   if (serverBusy && d.live) { for (const t of d.live.texts || []) { const b = bubble('bot', t); b.classList.add('livep'); m.append(b); } } // v2.9 rev E: live progress for everyone
-  if (isBusy()) m.append(el('div', 'tool', serverBusy && d.live && d.live.tool ? 'Using ' + d.live.tool + '…' : serverBusy ? 'Working (queued task or another device)… updates here automatically.' : 'Still working… the reply appears here when done. You can use other agents meanwhile.'));
+  if (serverBusy && d.live && (d.live.steps || []).length) { const sb = stepsBox('🔍 Live steps · ' + durTxt(Math.round((Date.now() - (d.live.start || Date.now())) / 1000))); d.live.steps.forEach(x => stepAdd(sb, x.s)); m.append(sb); } // v3.9
+  else if (isBusy()) m.append(el('div', 'tool', serverBusy && d.live && d.live.tool ? 'Using ' + d.live.tool + '…' : serverBusy ? 'Working (queued task or another device)… updates here automatically.' : 'Still working… the reply appears here when done. You can use other agents meanwhile.'));
   syncSend(); rendering = false;
   if (keepTop !== null) { m.scrollTop = keepTop; if (d.messages.length > (oldCount || 0) || (d.live && d.live.texts && d.live.texts.length)) showPill(); } else scroll(true);
   forceBottom = false; shown.prevCount = d.messages.length;
@@ -876,9 +882,14 @@ function md(text) {
   return parts.map((p, i) => i % 2 ? '<pre class="cb">' + p.replace(/\n$/, '') + '</pre>'
     : p.replace(/^#{1,4}\s+(.*)$/gm, '<b>$1</b>').replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/`([^`\n]+)`/g, '<code>$1</code>')).join('');
 }
+// v3.9 live steps box
+function stepsBox(title) { const b = el('div', 'steps'), h = el('div', 'sh'); h.append(el('b', null, title || '🔍 Live steps'), el('span', 'sm', '▾ chhupao')); h.onclick = () => { b.classList.toggle('closed'); h.lastChild.textContent = b.classList.contains('closed') ? '▸ dikhao' : '▾ chhupao'; }; b.append(h); b._list = el('div', 'sl'); b._list.style.cssText = 'max-height:200px;overflow:auto'; b.append(b._list); return b; }
+function stepAdd(b, s) { b._list.querySelectorAll('.st.now').forEach(x => { x.classList.remove('now'); x.firstChild.textContent = '✓'; }); const r = el('div', 'st now'); r.append(el('span', null, '⟳'), el('span', null, s)); b._list.append(r); b._list.scrollTop = b._list.scrollHeight; }
+const durTxt = s => s >= 60 ? Math.floor(s / 60) + ' min ' + (s % 60) + ' s' : s + ' s';
 function bubble(who, text) { const d = el('div', 'm ' + who); d.innerHTML = md(text); return d; }
 function addMsg(who, text, at, meta = {}) {
   const empty = $('msgs').querySelector('.empty'); if (empty) empty.remove();
+  let rq = null; if (who === 'me') { const m = /^\[↩ Reply to your earlier message: «([\s\S]*?)»\]\n/.exec(String(text)); if (m) { rq = m[1]; text = String(text).slice(m[0].length); } } // v3.9 reply quote
   // v1.9 rev B: long scheduled / handoff instructions show short (first line + a few words); tap to see all
   const long = who === 'me' && /^(⏰|📨|👁)/.test(text) && text.length > 160;
   const shortText = long ? text.split('\n')[0] + '\n' + text.split('\n').slice(1).join(' ').slice(0, 90) + '…' : text;
@@ -891,7 +902,8 @@ function addMsg(who, text, at, meta = {}) {
   const schedIds = who === 'bot' ? [...String(text).matchAll(/(?:⏰ Schedule saved|⏭ Skipped) \[s:([a-z0-9]+)\]/g)].map(m => m[1]) : [];
   const skipped = /^⏭ Skipped \[s:/.test(text); // v3.5
   if (schedIds.length) { text = text.replace(/ \[s:[a-z0-9]+\]/g, ''); }
-  const d = bubble(who, schedIds.length ? text : shortText);
+  const d = bubble(who, schedIds.length ? text : (rq ? text : shortText));
+  if (rq) { const q = el('span', 'rq', '↩ “' + rq.slice(-160) + '”'); q.title = 'Show the message I replied to'; q.onclick = () => { const key = rq.replace(/^…/, '').slice(-60); const t = [...document.querySelectorAll('#msgs .m.bot')].reverse().find(e => e.textContent.replace(/\s+/g, ' ').includes(key.slice(0, 40))); if (t) { t.scrollIntoView({ block: 'center', behavior: 'smooth' }); t.classList.add('flashm'); setTimeout(() => t.classList.remove('flashm'), 2000); } }; d.prepend(q); }
   if (long) { const more = el('button', 'more', '▸ Poora dekhein'); more.type = 'button'; more.onclick = () => { const open = more.textContent.startsWith('▸'); d.querySelector('.txt').innerHTML = md(open ? text : shortText); more.textContent = open ? '▾ Chhota karein' : '▸ Poora dekhein'; }; d.innerHTML = ''; const t = el('div', 'txt'); t.innerHTML = md(shortText); d.append(t, more); }
   if (who === 'bot' && /^⚠️ (Could not run|Finished without a reply)/.test(text)) { // v2.0: ↻ run the task before it again
     const prev = [...$('msgs').querySelectorAll('.m.me')].pop();
@@ -917,6 +929,7 @@ function addMsg(who, text, at, meta = {}) {
   for (const id of failIds) d.append(failCard(id)); // v3.7
   for (const id of schedIds) { const c = el('div', 'scard'); c.append(el('b', null, skipped ? '⏭ Missed while offline · tap ▶ Run now if still needed' : '⏰ Schedule saved')); schedButtons(id, c, true); d.append(c); } // v2.7
   if (who === 'bot') { const fc = fileChips(text); if (fc) d.append(fc); } // v3.3 📄 Kholo
+  if (who === 'bot' && Array.isArray(meta.steps) && meta.steps.length) { const det = el('details', 'stepsdone'); det.append(el('summary', null, '✓ ' + meta.steps.length + ' steps' + (meta.dur ? ' · ' + durTxt(meta.dur) : ''))); meta.steps.forEach(x => det.append(el('div', null, x))); d.append(det); } // v3.9
   if (who === 'bot' && meta.idx !== undefined) d.append(msgActions(d, text, meta));
   if (at) d.append(el('span', 'at', at)); $('msgs').append(d); scroll(); return d;
 }
@@ -968,6 +981,7 @@ function msgActions(d, text, meta) {
   const row = el('div', 'acts'); const b = (ic, title, f) => { const k = el('button', null, ic); k.type = 'button'; k.title = title; k.onclick = f; row.append(k); return k; };
   if (window.speechSynthesis) { const sp = b('🔊 Suno', 'Read this reply aloud (tap again to stop)', () => speakText(text, sp)); sp.classList.add('spk'); }
   const cp = b('📋 Copy', 'Copy the whole reply', () => copyText(plain(text), cp));
+  b('↩ Reply', 'Reply to this message (runs at once even while the bot works)', () => setReply(text)); // v3.9
   if (navigator.share) b('↗ Share', 'Share (WhatsApp, Mail…)', () => navigator.share({ text: plain(text) }).catch(() => {}));
   const agent = cur;
   const vote = (v, reason, remember) => post('/api/feedback', { agent, idx: meta.idx, vote: v, reason: reason || '', remember: !!remember, text: text.slice(0, 300) });
@@ -1004,7 +1018,8 @@ async function send(text, opts = {}) {
   if (liveAuto) openLive();
   const here = () => cur === agent;
   forceBottom = true; addMsg('me', text); workTask[agent] = text.replace(/\s+/g, ' ').slice(0, 160); showWork();
-  const work = el('div', 'tool', 'Working…'); $('msgs').append(work); scroll(); const said = [];
+  const work = stepsBox('⚙️ Working…'); const t0 = Date.now(); $('msgs').append(work); scroll(); const said = [];
+  const tick = setInterval(() => { if (work.isConnected) work.querySelector('.sh b').textContent = '🔍 Live steps · ' + durTxt(Math.round((Date.now() - t0) / 1000)); else clearInterval(tick); }, 1000);
   try {
     const r = await fetch('/api/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ agent: cur, message: text, tone, allowOnce: opts.allowOnce || [], always: !!opts.always }) });
@@ -1017,15 +1032,15 @@ async function send(text, opts = {}) {
         const line = buf.slice(0, i); buf = buf.slice(i + 1); if (!line.trim()) continue;
         const ev = JSON.parse(line);
         if (!here() || !work.isConnected) continue; // user switched agent; server still saves the reply
-        if (ev.t === 'text') { $('msgs').insertBefore(bubble('bot', ev.v), work); said.push(ev.v); }
-        if (ev.t === 'tool') work.textContent = 'Using ' + ev.v + '…';
+        if (ev.t === 'text') { $('msgs').insertBefore(bubble('bot', ev.v), work); said.push(ev.v); stepAdd(work, '💭 ' + plain(ev.v).replace(/\s+/g, ' ').slice(0, 110)); }
+        if (ev.t === 'step') stepAdd(work, ev.v.s);
         if (ev.t === 'approve') { work.remove(); addApproval(ev.v); }
         if (ev.t === 'error') { $('msgs').insertBefore(el('div', 'err', ev.v), work); }
         scroll();
       }
     }
   } catch (e) { if (here()) $('msgs').append(el('div', 'err', e.message)); }
-  busyAgents.delete(agent); work.remove(); markSide();
+  busyAgents.delete(agent); clearInterval(tick); work.remove(); markSide();
   if (V.auto && said.length && here()) speakText(said.join('\n'));
   if (said.some(t => /⏰ Schedule saved/.test(t))) loadSched().catch(() => {}); // v2.7 new schedule shows in the side panel
   if (here()) { syncSend(); loadChat(); }
@@ -1102,7 +1117,14 @@ function takeInput() {
   if (attached.length) { v = (v || 'Maine ye files upload ki hain. Padh kar short summary dijiye.') + '\n\nUploaded files:\n' + attached.map(a => '- ' + a.path).join('\n'); attached = []; showFiles(); }
   $('inp').value = ''; growInp(); return v;
 }
-$('form').onsubmit = e => { e.preventDefault(); send(takeInput()); };
+// v3.9 ↩ Reply: quote a bot message; while the bot works the reply runs at once in a parallel copy (main task keeps going)
+var replyTo = null; const RQ_RE = /^\[↩ Reply to your earlier message: «([\s\S]*?)»\]\n/;
+function setReply(text) { const q = plain(text).replace(/\s+/g, ' ').trim(); replyTo = q.length > 280 ? '…' + q.slice(-280) : q; $('replyQ').textContent = '↩ Replying to: “' + replyTo.slice(-120) + '”'; $('replyChip').hidden = false; syncSend(); $('inp').focus(); }
+function clearReply() { replyTo = null; $('replyChip').hidden = true; syncSend(); }
+$('replyX').onclick = clearReply;
+$('form').onsubmit = e => { e.preventDefault(); const t = takeInput(); if (!t) return;
+  if (replyTo) { const msg = '[↩ Reply to your earlier message: «' + replyTo + '»]\n' + t; const busy = isBusy(); clearReply(); return busy ? sendParallel(msg) : send(msg); }
+  send(t); };
 // ---------- v3.1 ⚡ parallel question and ➕ add to the running task ----------
 async function sendParallel(text) {
   if (!text) return; const agent = cur; forceBottom = true;

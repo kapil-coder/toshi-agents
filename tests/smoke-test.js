@@ -271,6 +271,24 @@ const fails = []; const check = (ok, what) => { console.log((ok ? '  ✓ ' : '  
     await p.waitForTimeout(600); const st0 = await p.evaluate(() => document.getElementById('msgs').scrollTop);
     await p.waitForTimeout(8500); const st1 = await p.evaluate(() => ({ top: document.getElementById('msgs').scrollTop, done: document.getElementById('msgs').textContent.includes('all done') }));
     check(st1.done && Math.abs(st1.top - st0) < 5, 'Own task: reading position kept when the reply arrives');
+    // v3.9 live steps (own run) + saved summary; secrets not shown
+    await p.evaluate(() => selectChat('mr-c')); await p.waitForTimeout(500);
+    await p.fill('#inp', 'stepstest'); await p.click('#sendBtn'); await p.waitForTimeout(1500);
+    const lst = await p.evaluate(() => { const b = document.querySelector('#msgs .steps'); return b ? b.textContent : ''; });
+    check(/File padhi: ENG-004_vE\.docx/.test(lst) && /Word se PDF bana raha hai/.test(lst) && !/token abc/.test(lst), 'Live steps show each action (no secrets)');
+    await p.waitForTimeout(3500);
+    check(/✓ \d+ steps/.test(await p.evaluate(() => (document.querySelector('#msgs details.stepsdone') || {}).textContent || '')), 'Finished reply keeps a ✓ N steps summary');
+    // v3.9 ↩ Reply: idle -> normal message with quote; busy -> parallel, main task keeps running
+    await p.locator('#msgs .m.bot .acts button', { hasText: 'Reply' }).last().click(); await p.waitForTimeout(200);
+    check(await p.isVisible('#replyChip') && /Reply/.test(await p.textContent('#sendBtn')), '↩ Reply shows the quote above the typing box');
+    await p.fill('#inp', 'yes do it'); await p.click('#sendBtn'); await p.waitForTimeout(1800);
+    check(await p.evaluate(() => { const m = [...document.querySelectorAll('#msgs .m.me')].pop(); return !!(m && m.querySelector('.rq') && /PDF ready/.test(m.querySelector('.rq').textContent) && /yes do it/.test(m.textContent)); }), 'Reply bubble shows the quoted message');
+    await p.fill('#inp', 'slowprogress main job'); await p.click('#sendBtn'); await p.waitForTimeout(1200);
+    await p.locator('#msgs .m.bot .acts button', { hasText: 'Reply' }).last().click(); await p.fill('#inp', 'quick reply while busy'); await p.click('#sendBtn'); await p.waitForTimeout(2500);
+    const rb = await p.evaluate(() => ({ par: [...document.querySelectorAll('#msgs .m.me.par, #msgs .m.me.side')].some(m => /quick reply while busy/.test(m.textContent)), q: document.getElementById('queue').textContent.includes('quick reply while busy') }));
+    check(rb.par && !rb.q, 'Reply while the bot works runs at once (parallel), not queued');
+    await p.waitForTimeout(7000);
+    await p.evaluate(() => selectChat('linkedin-desk')); await p.waitForTimeout(900);
     // v3.8 rev H: far up -> '⬇ Neeche jao' button; back after a 2+ min gap -> opens at the latest message
     { const mb2 = await p.locator('#msgs').boundingBox(); await p.mouse.move(mb2.x + mb2.width / 2, mb2.y + mb2.height / 2);
       for (let i = 0; i < 12; i++) { await p.mouse.wheel(0, -400); await p.waitForTimeout(60); } await p.waitForTimeout(400);
