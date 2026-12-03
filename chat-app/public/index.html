@@ -13,7 +13,7 @@
 <meta name="theme-color" content="#16202f">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&family=Manrope:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap">
 <style>
-/* Toshi Bot Chat App v3.8 rev L (03-12-2026). Same look as the approved mock. */
+/* Toshi Bot Chat App v3.8 rev M (03-12-2026). Same look as the approved mock. */
 :root{
   --bg:#eef1f6; --surface:#ffffff; --surface-2:#f4f6fa; --line:#d9deea;
   --fg:#16202f; --muted:#5d6a80; --accent:#e58a1f; --accent-ink:#ffffff;
@@ -95,6 +95,9 @@ h4{font-family:var(--f-mono);font-size:10.5px;letter-spacing:.08em;text-transfor
 .viewer .frow{display:flex;gap:8px;align-items:center;padding:8px 12px;border-bottom:1px solid var(--line);cursor:pointer}
 .viewer .frow:hover{background:var(--surface)} .viewer .frow span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap} .viewer .frow small{color:var(--muted);flex:none}
 @media (max-width:900px){.viewer{width:100%}}
+/* v3.8 rev M: phone viewer = full screen inside the app, big ✕ always on top */
+.viewer.vfull .vnote{display:none}
+@media (max-width:900px){.viewer{padding-top:env(safe-area-inset-top)}.viewer .vbar{position:sticky;top:0;z-index:2;gap:6px;flex-wrap:nowrap;overflow-x:auto}.viewer .vbar b{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1}.viewer #vX{font-size:18px;padding:4px 14px;flex:none}}
 .m .fchips{display:grid;gap:6px;margin-top:8px;white-space:normal}
 .m .fchip{display:flex;align-items:center;gap:8px;border:1px solid var(--line);border-radius:10px;padding:5px 8px;background:var(--surface)}
 .m .fchip span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12.5px}
@@ -394,7 +397,7 @@ label:has(> input[type=checkbox]:checked){color:var(--fg)}
         <select id="vRate" aria-label="Voice speed"><option value="0.9">Dheere</option><option value="1">Normal</option><option value="1.2">Tez</option></select></div>
       <div class="findbar" id="findBar" hidden><span>🔍</span><input type="text" id="findQ" placeholder="Search this chat…" aria-label="Search this chat" autocomplete="off"><span id="findN"></span><button type="button" id="findUp" title="Previous">▲</button><button type="button" id="findDown" title="Next">▼</button><button type="button" id="findX" title="Close">✕</button></div>
       <div class="msgs" id="msgs"></div>
-      <div class="viewer" id="viewer" hidden><div class="vbar"><b id="vName">Files</b><a id="vDl" class="btn" download>⬇ Download</a><a id="vNew" class="btn" target="_blank" rel="noopener">↗ New tab</a><button type="button" class="btn" id="vList">📁 Files</button><button type="button" class="btn" id="vX">✕</button></div><div class="vbody" id="vBody"></div></div>
+      <div class="viewer" id="viewer" hidden><div class="vbar"><b id="vName">Files</b><a id="vDl" class="btn" download>⬇ Download</a><a id="vNew" class="btn" target="_blank" rel="noopener">↗ New tab</a><button type="button" class="btn" id="vShare">📤 Share</button><button type="button" class="btn" id="vList">📁 Files</button><button type="button" class="btn" id="vX">✕</button></div><div class="vbody" id="vBody"></div></div>
       <button type="button" class="newpill" id="newPill" hidden>⬇ Naya jawab aaya</button>
       <div class="files" id="files"></div>
       <div class="workbar" id="workBar" hidden title="Tap to see this message in the chat"></div>
@@ -620,6 +623,7 @@ label:has(> input[type=checkbox]:checked){color:var(--fg)}
 const GUEST = window.__GUEST || null; // v2.8: guest view (only their bots, chat only)
 const PAGE_VERSION = '__APP_VERSION__'; // filled in by the server; page reloads itself if the app was updated
 const $ = id => document.getElementById(id);
+const alertBox = m => { try { alert(m); } catch {} }; // v3.8 rev M (was missing)
 const COLORS = ['#24427a','#c46a12','#1f8a5b','#6b4fb3','#b8323f','#0a66c2','#8a6d1f','#2f7f86'];
 const TOOLS = ['Prabhu ToshiCrm','Zoho CRM (backup, read)','Zoho Books','Gmail','Google Sheets','Google Drive','Calendar','Web search','Browser','Apollo','WhatsApp'];
 const ASKS = ['Sending mail','Editing CRM','Payments','Sharing files','Any WhatsApp','Any LinkedIn message'];
@@ -1408,7 +1412,8 @@ const fUrl = (p, extra) => '/api/file?agent=' + encodeURIComponent(cur) + '&path
 async function openViewer(p) {
   const v = $('viewer'), body = $('vBody'); v.hidden = false; body.replaceChildren();
   const nm = p.split('/').pop(), ext = nm.split('.').pop().toLowerCase();
-  $('vName').textContent = FICON(ext) + ' ' + nm; $('vDl').hidden = $('vNew').hidden = false; $('vDl').href = fUrl(p, '&dl=1'); $('vNew').href = fUrl(p);
+  $('vName').textContent = FICON(ext) + ' ' + nm; $('vDl').hidden = $('vNew').hidden = $('vShare').hidden = false; $('vDl').href = fUrl(p, '&dl=1'); $('vNew').href = fUrl(p); viewPath = p;
+  $('vNew').textContent = inApp() ? ($('viewer').classList.contains('vfull') ? '⤡ Chhota' : '⤢ Bada') : '↗ New tab'; $('vDl').textContent = inApp() ? '⬇ Save' : '⬇ Download';
   if (/^(html?|pdf)$/.test(ext)) { const f = el('iframe'); if (/^html?$/.test(ext)) f.setAttribute('sandbox', 'allow-scripts allow-popups'); f.src = fUrl(p); body.append(f); }
   else if (/^(png|jpe?g|gif|webp|svg)$/.test(ext)) { const i = el('img'); i.alt = nm; i.src = fUrl(p); body.append(i); }
   else if (/^(md|txt|csv|json)$/.test(ext)) { const r = await fetch(fUrl(p)); if (!r.ok) { body.append(el('div', 'vnote', (await r.json().catch(() => ({}))).error || 'Could not open.')); return; } const t = await r.text(); const pre = el('pre'); if (ext === 'md') pre.innerHTML = md(t); else pre.textContent = t; body.append(pre); }
@@ -1416,13 +1421,31 @@ async function openViewer(p) {
 }
 async function openFiles() {
   const v = $('viewer'), body = $('vBody'); v.hidden = false; body.replaceChildren(el('div', 'vnote', 'Loading…'));
-  const a = agents.find(x => x.id === cur) || groups.find(g => g.id === cur); $('vName').textContent = '📁 Files · ' + (a ? a.name : cur); $('vDl').hidden = $('vNew').hidden = true;
+  const a = agents.find(x => x.id === cur) || groups.find(g => g.id === cur); $('vName').textContent = '📁 Files · ' + (a ? a.name : cur); $('vDl').hidden = $('vNew').hidden = $('vShare').hidden = true; viewPath = '';
   const list = await (await fetch('/api/files?agent=' + encodeURIComponent(cur))).json().catch(() => []);
   body.replaceChildren(); if (!Array.isArray(list) || !list.length) { body.append(el('div', 'vnote', 'No files yet in this bot\'s iCloud folder.')); return; }
   for (const f of list) { const r = el('div', 'frow'); const ext = f.name.split('.').pop().toLowerCase(); const dt = new Date(f.mtime); r.append(el('span', null, FICON(ext) + ' ' + f.name), el('small', null, String(dt.getDate()).padStart(2, '0') + '-' + String(dt.getMonth() + 1).padStart(2, '0') + ' ' + dt.toTimeString().slice(0, 5))); r.title = f.path; r.onclick = () => openViewer(f.path); body.append(r); }
 }
 $('filesBtn').onclick = () => $('viewer').hidden ? openFiles() : ($('viewer').hidden = true);
-$('vList').onclick = openFiles; $('vX').onclick = () => { $('viewer').hidden = true; $('vBody').replaceChildren(); };
+$('vList').onclick = openFiles; $('vX').onclick = () => { $('viewer').hidden = true; $('viewer').classList.remove('vfull'); $('vBody').replaceChildren(); };
+// v3.8 rev M: on the phone (and the home-screen app) never leave the app: "New tab" = full screen here; Download / Share use the phone's share sheet (Save to Files, WhatsApp, Mail…)
+const inApp = () => isPhone() || window.navigator.standalone === true || window.matchMedia('(display-mode: standalone)').matches;
+let viewPath = '';
+async function shareFile(p, btn) {
+  const nm = p.split('/').pop(), old = btn ? btn.textContent : '';
+  try {
+    if (btn) btn.textContent = '…';
+    const r = await fetch(fUrl(p, '&dl=1')); if (!r.ok) throw new Error('File not found');
+    const blob = await r.blob(), file = new File([blob], nm, { type: blob.type || 'application/octet-stream' });
+    if (navigator.canShare && navigator.canShare({ files: [file] })) await navigator.share({ files: [file], title: nm });
+    else if (navigator.share) await navigator.share({ title: nm, url: location.origin + fUrl(p, '&dl=1') });
+    else { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = nm; document.body.append(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 4000); }
+  } catch (e) { if (e && e.name !== 'AbortError') alertBox('Share: ' + e.message); }
+  if (btn) btn.textContent = old;
+}
+$('vShare').onclick = e => { if (viewPath) shareFile(viewPath, e.currentTarget); };
+$('vDl').addEventListener('click', e => { if (inApp() && viewPath) { e.preventDefault(); shareFile(viewPath, e.currentTarget); } });
+$('vNew').addEventListener('click', e => { if (inApp()) { e.preventDefault(); const v = $('viewer'); v.classList.toggle('vfull'); $('vNew').textContent = v.classList.contains('vfull') ? '⤡ Chhota' : '⤢ Bada'; } });
 
 // ---------- v2.9 1-tap submit card ----------
 let reqCache = {};

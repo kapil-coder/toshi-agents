@@ -412,6 +412,11 @@ const fails = []; const check = (ok, what) => { console.log((ok ? '  ✓ ' : '  
       const hb = await mp.locator('#msgs').boundingBox();
       check(await mp.isHidden('#side') && (await mp.textContent('#hname')) === 'LinkedIn Desk' && hb.height / 664 > 0.7, 'Phone: full-screen chat (>70% for messages)');
       await mp.tap('#moreBtn'); await mp.waitForTimeout(200); check(await mp.isVisible('#liveBtn') && await mp.isVisible('#clear'), 'Phone: ⋯ menu has Live, New chat');
+      { const pages = mctx.pages().length; await mp.evaluate(() => openViewer('icloud/linkedin-desk/work/mock.html')); await mp.waitForTimeout(700);
+        await mp.tap('#vNew'); await mp.waitForTimeout(400);
+        const st = await mp.evaluate(() => [document.getElementById('viewer').classList.contains('vfull'), !document.getElementById('vShare').hidden, document.getElementById('vDl').textContent]);
+        check(st[0] && st[1] && /Save/.test(st[2]) && mctx.pages().length === pages, 'Phone: file opens full screen inside the app (no new tab), Save + Share buttons');
+        await mp.tap('#vX'); await mp.waitForTimeout(300); check(await mp.isHidden('#viewer'), 'Phone: ✕ closes the file and returns to the chat'); }
       await mp.tap('#backBtn'); await mp.waitForTimeout(500); check(await mp.isVisible('#side'), 'Phone: ‹ back to the list');
       await mp.evaluate(() => localStorage.setItem('layout', 'classic')); await mp.reload(); await mp.waitForTimeout(1200);
       check(await mp.isVisible('#side .agent[data-id="mr-c"]') && await mp.isVisible('#form') && await mp.isVisible('#liveBtn'), 'Classic layout on this device: old look back');
