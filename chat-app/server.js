@@ -9,7 +9,7 @@ const path = require('path');
 const os = require('os');
 const { spawn, execFile } = require('child_process');
 
-const VERSION = 'v3.9 rev B';
+const VERSION = 'v3.9 rev C';
 const PORT = Number(process.env.PORT || 3737);
 const HOST = process.env.HOST || '127.0.0.1'; // local only; use Tailscale later for MacBook/iPhone
 const PROJECT = path.resolve(__dirname, '..');
@@ -324,6 +324,7 @@ function runClaude(agent, message, opts, onEvent) {
     if (denials.length) onEvent({ t: 'approve', v: denials });
     if (!finalText.length && code !== 0) onEvent({ t: 'error', v: (errText || 'Claude Code stopped (code ' + code + ').').slice(-600) });
     onEvent({ t: 'done' });
+    { const lim = limitHit(finalText.join('\n') + '\n' + errText); if (lim && !opts.guest) planResume(agent, message, opts, lim); } // v3.9 rev C: plan / session limit -> continue by itself when it opens
     protectRepo(agent); // v1.9: undo any bot change to app files / commits
     setTimeout(() => drainQueue(agent), 800); // v1.6: next queued message
   });
@@ -876,6 +877,39 @@ function retryTick() {
   startRun(due.agent, due.text, { tone: 'pro', allowOnce: [] }, () => {}, { scheduled: true, time: due.time, retry: 1, label: '🔁 Auto-retry · ' + (due.time || '') + ' IST' });
 }
 setInterval(retryTick, Math.min(30000, Math.max(1000, RETRY_MS)));
+
+// ---------- v3.9 rev C: usage limit hit -> the stopped work continues by itself when the limit opens (phone push both times) ----------
+const RESUME_FILE = path.join(ICLOUD, 'resume.json');
+const LIMIT_RE = /(hit your (?:weekly|session|daily|5-hour|opus|usage)?\s*limit|(?:weekly|session|5-hour|usage) limit (?:reached|hit)|limit reached)/i;
+function limitHit(text) {
+  const t = String(text || ''); if (!LIMIT_RE.test(t)) return null;
+  const m = /resets?\s+(?:at\s+)?(?:(mon|tue|wed|thu|fri|sat|sun)\w*\s+)?(\d{1,2})(?::(\d{2}))?\s*(am|pm)?/i.exec(t);
+  let at = Date.now() + 30 * 60e3; // unknown time: try again in 30 min
+  if (m) { let h = Number(m[2]) % 12, mi = Number(m[3] || 0); if ((m[4] || '').toLowerCase() === 'pm') h += 12; if (!m[4] && Number(m[2]) >= 13) h = Number(m[2]);
+    const n = nowIST(); let cand = istMsAt(h * 60 + mi);
+    if (m[1]) { const want = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'].indexOf(m[1].toLowerCase().slice(0, 3)); let add = (want - n.dow + 7) % 7; if (add === 0 && cand <= Date.now()) add = 7; cand += add * 864e5; }
+    else if (cand <= Date.now()) cand += 864e5;
+    at = cand + 2 * 60e3; } // 2 min after the reset
+  if (process.env.TOSHI_RESUME_MS) at = Date.now() + Number(process.env.TOSHI_RESUME_MS);
+  return { at, line: (t.match(new RegExp('[^\\n]*' + LIMIT_RE.source + '[^\\n]*', 'i')) || [''])[0].trim().slice(0, 160) };
+}
+function planResume(agent, message, opts, lim) {
+  const l = readJSON(RESUME_FILE, []).filter(r => r.agent !== agent); const tries = (opts.meta && opts.meta.resumeTry) || 0; if (tries >= 8) return;
+  const sched = opts.kind === 'schedule' && !(opts.meta && opts.meta.resumeTry);
+  l.push({ agent, at: lim.at, tries: tries + 1, text: sched ? message : '', time: (opts.meta && opts.meta.time) || '' }); writeJSON(RESUME_FILE, l);
+  const hhmm = new Date(lim.at).toLocaleTimeString('en-GB', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit' });
+  const c = loadChat(agent); c.messages.push({ who: 'bot', text: '⏸ Claude limit lagi (' + (lim.line || 'usage limit') + '). Limit khulte hi ' + hhmm + ' IST par yeh kaam apne aap aage chalega.', at: stamp() }); saveChat(agent, c);
+  notify('⏸ ' + agentName(agent) + ': Claude limit', 'Work will continue by itself at ' + hhmm + ' IST.');
+}
+function resumeTick() {
+  const l = readJSON(RESUME_FILE, []); if (!l.length) return;
+  const due = l.find(r => r.at <= Date.now() && !running.has(r.agent) && (!hb.netDownSince || process.env.TOSHI_RESUME_MS)); if (!due) return; // waits while the Mac has no internet
+  writeJSON(RESUME_FILE, l.filter(r => r !== due)); if (!validAgent(due.agent)) return;
+  const text = due.text || 'The Claude usage limit is open again. Continue exactly the task you were doing before the limit stopped you: keep all work already done, do not start over, then finish it. If nothing was left, say so in one line.';
+  notify('▶ ' + agentName(due.agent) + ': continuing', 'Claude limit is open again; the stopped work is running now.');
+  startRun(due.agent, text, { tone: 'pro', allowOnce: [] }, () => {}, { scheduled: true, time: due.time || 'resume', resumeTry: due.tries, label: '▶ Auto-continue after the Claude limit' + (due.time ? ' · ' + due.time + ' schedule' : '') });
+}
+setInterval(resumeTick, process.env.TOSHI_RESUME_MS ? 1000 : 30000);
 
 // Scheduler: checks every 30 s; runs a task within 10 min of its time, once per day per time.
 function tick() {

@@ -56,7 +56,7 @@ fs.writeFileSync(path.join(tmp, 'icloud', 'app-settings.json'), JSON.stringify(f
 }
 const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'toshi-bin-')); fs.copyFileSync(path.join(ROOT, 'tests', 'fake-claude.sh'), path.join(bin, 'claude')); fs.chmodSync(path.join(bin, 'claude'), 0o755);
 const PORT = 3990 + Math.floor(Math.random() * 9);
-const srv = spawn('node', ['chat-app/server.js'], { cwd: tmp, env: { ...process.env, PORT: String(PORT), PATH: bin + ':' + process.env.PATH, HOME: tmp, TOSHI_WATCH_MS: '2000', TOSHI_UPTIME_MS: '2000', TOSHI_RETRY_MS: '1000', TOSHI_TEST_LOGIN: 'kapil@test.in' } });
+const srv = spawn('node', ['chat-app/server.js'], { cwd: tmp, env: { ...process.env, PORT: String(PORT), PATH: bin + ':' + process.env.PATH, HOME: tmp, TOSHI_WATCH_MS: '2000', TOSHI_UPTIME_MS: '2000', TOSHI_RETRY_MS: '1000', TOSHI_RESUME_MS: '1500', TOSHI_TEST_LOGIN: 'kapil@test.in' } });
 let srvErr = ''; srv.stderr.on('data', d => srvErr += d);
 const fails = []; const check = (ok, what) => { console.log((ok ? '  ✓ ' : '  ✗ ') + what); if (!ok) fails.push(what); };
 { // v3.8 rev D: the Update app safety check of OLD versions reads the FIRST <script> only: it must be the main page script
@@ -439,6 +439,11 @@ const fails = []; const check = (ok, what) => { console.log((ok ? '  ✓ ' : '  
       await mp.evaluate(() => localStorage.setItem('layout', 'classic')); await mp.reload(); await mp.waitForTimeout(1200);
       check(await mp.isVisible('#side .agent[data-id="mr-c"]') && await mp.isVisible('#form') && await mp.isVisible('#liveBtn'), 'Classic layout on this device: old look back');
       await mctx.close(); }
+    // v3.9 rev C: Claude limit -> continues by itself when it opens
+    await p.evaluate(() => fetch('/api/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ agent: 'investor-desk', message: 'limittest' }) }).then(r => r.text()));
+    await p.waitForTimeout(5000);
+    { const tx = await p.evaluate(() => fetch('/api/chat?agent=investor-desk').then(r => r.json()).then(d => d.messages.map(m => m.text).join('\n')));
+      check(/⏸ Claude limit lagi/.test(tx) && /▶ Auto-continue after the Claude limit/.test(tx), 'Claude limit: work continues by itself when the limit opens'); }
     // v3.6 📊 report: bot sends CRM numbers, app builds the graphical report
     await p.evaluate(() => fetch('/api/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ agent: 'investor-desk', message: 'metricstest' }) }).then(r => r.text()));
     const mtx = await p.evaluate(() => fetch('/api/chat?agent=investor-desk').then(r => r.json()).then(d => d.messages.map(m => m.text).join('\n')));
