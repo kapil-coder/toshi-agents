@@ -458,6 +458,8 @@ const fails = []; const check = (ok, what) => { console.log((ok ? '  ✓ ' : '  
       await p.evaluate(() => fetch('/api/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ agent: 'suzuki-bot', message: 'push reply check' }) }).then(r => r.text()));
       await p.waitForTimeout(1200); let rep = null; try { rep = JSON.parse(PUSH.decryptForTest(ua.getPrivateKey(), auth, got[got.length - 1].b)); } catch {}
       check(rep && rep.title === 'Suzuki Bot' && /Smoke test reply: push reply check/.test(rep.body) && rep.url.includes('agent=suzuki-bot'), 'Bot reply notification: bot name + reply text, tap opens that bot');
+      { const n0 = got.length; await p.evaluate(() => fetch('/api/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ agent: 'suzuki-bot', message: 'quiettest' }) }).then(r => r.text())); await p.waitForTimeout(1000);
+        check(got.length === n0, 'Quiet run (🔕 / NO_NEW) sends no phone alert'); }
       await p.evaluate(e => fetch('/api/push/unsubscribe', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ endpoint: e }) }), ep); rcv.close(); }
     // v3.6 📊 report: bot sends CRM numbers, app builds the graphical report
     await p.evaluate(() => fetch('/api/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ agent: 'investor-desk', message: 'metricstest' }) }).then(r => r.text()));
