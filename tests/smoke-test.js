@@ -444,6 +444,19 @@ const fails = []; const check = (ok, what) => { console.log((ok ? '  ✓ ' : '  
     await p.waitForTimeout(5000);
     { const tx = await p.evaluate(() => fetch('/api/chat?agent=investor-desk').then(r => r.json()).then(d => d.messages.map(m => m.text).join('\n')));
       check(/⏸ Claude limit lagi/.test(tx) && /▶ Auto-continue after the Claude limit/.test(tx), 'Claude limit: work continues by itself when the limit opens'); }
+    // v3.10 app notifications: real encrypted Web Push to a local test receiver; title = bot name, body = real reply
+    { const crypto = require('crypto'), http = require('http'), PUSH = require(path.join(ROOT, 'chat-app', 'push.js'));
+      const ua = crypto.createECDH('prime256v1'); ua.generateKeys(); const auth = PUSH.b64u(crypto.randomBytes(16)); const got = [];
+      const rcv = http.createServer((q, r) => { const ch = []; q.on('data', c => ch.push(c)); q.on('end', () => { got.push({ h: q.headers, b: Buffer.concat(ch) }); r.writeHead(201); r.end(); }); });
+      await new Promise(r => rcv.listen(0, r)); const ep = 'http://localhost:' + rcv.address().port + '/push';
+      const sr = await p.evaluate(b => fetch('/api/push/subscribe', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b) }).then(r => r.json()), { sub: { endpoint: ep, keys: { p256dh: PUSH.b64u(ua.getPublicKey()), auth } }, device: 'Test phone' });
+      await p.evaluate(() => fetch('/api/push/test', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })); await p.waitForTimeout(1500);
+      let ok = false; try { const msg = JSON.parse(PUSH.decryptForTest(ua.getPrivateKey(), auth, got[0].b)); ok = msg.title === 'Mr. C' && /ON for this device/.test(msg.body) && /^vapid t=.+, k=/.test(got[0].h.authorization) && got[0].h['content-encoding'] === 'aes128gcm'; } catch (e) { console.log('push decrypt failed', e.message); }
+      check(sr.ok && ok, 'App notification: encrypted Web Push arrives and decrypts (title = bot name)');
+      await p.evaluate(() => fetch('/api/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ agent: 'suzuki-bot', message: 'push reply check' }) }).then(r => r.text()));
+      await p.waitForTimeout(1200); let rep = null; try { rep = JSON.parse(PUSH.decryptForTest(ua.getPrivateKey(), auth, got[got.length - 1].b)); } catch {}
+      check(rep && rep.title === 'Suzuki Bot' && /Smoke test reply: push reply check/.test(rep.body) && rep.url.includes('agent=suzuki-bot'), 'Bot reply notification: bot name + reply text, tap opens that bot');
+      await p.evaluate(e => fetch('/api/push/unsubscribe', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ endpoint: e }) }), ep); rcv.close(); }
     // v3.6 📊 report: bot sends CRM numbers, app builds the graphical report
     await p.evaluate(() => fetch('/api/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ agent: 'investor-desk', message: 'metricstest' }) }).then(r => r.text()));
     const mtx = await p.evaluate(() => fetch('/api/chat?agent=investor-desk').then(r => r.json()).then(d => d.messages.map(m => m.text).join('\n')));

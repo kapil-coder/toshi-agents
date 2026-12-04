@@ -9,7 +9,7 @@ const path = require('path');
 const os = require('os');
 const { spawn, execFile } = require('child_process');
 
-const VERSION = 'v3.9 rev C';
+const VERSION = 'v3.10 rev A';
 const PORT = Number(process.env.PORT || 3737);
 const HOST = process.env.HOST || '127.0.0.1'; // local only; use Tailscale later for MacBook/iPhone
 const PROJECT = path.resolve(__dirname, '..');
@@ -246,8 +246,8 @@ function runClaude(agent, message, opts, onEvent) {
       'If no member fits or the request is unclear, ask Kapil briefly. Do not do a member\'s work yourself. If the group is empty, tell Kapil to add bots via Settings > My agents > Group.';
   }
   const rules = readRules(agent).trim();
-  const rulesTop = rules ? '📌 PINNED RULES from Kapil — they override anything else and must be followed in EVERY reply and EVERY document:\n' + rules + '\nWhen you create or change a document or file: before saying done, check it against these rules (and STYLE.md in your work folder if it exists); fix anything that does not match, then report "📌 rules checked".\n\n' : '';
-  args.push('--append-system-prompt', rulesTop + tone + ' Your name in the Toshi Bot app is "' + agentName(agent) + '" (agent id: ' + agent + ').' + ' Today is ' + stamp() + ' IST.' + groupNote + memNote + ' RUN FAILED: only if the MAIN task cannot be done (login wall, CAPTCHA, account warning, site or network down, missing access), stop and write one line "🔴 RUN-FAILED: <short reason> | <exact fix step for Kapil>" (Kapil logs in himself via 🔴 Live → 🖱 Control; never ask for passwords). If the main work is done and only a small side step failed (e.g. one reminder), do NOT use RUN-FAILED: add one line "⚠️ NOTE: <what was skipped and why>". Google Calendar events / reminders are allowed for you without asking.' + ' FILES: when you create or update a file Kapil should look at (HTML mock, PDF, Excel, Word, image), write its FULL path starting with icloud/ in your reply, never only the file name (e.g. icloud/' + botDirName(agent) + '/work/name.pdf). The app shows a Kholo button that opens it on his phone or laptop.');
+  const rulesTop = rules ? '📌 PINNED RULES from Kapil — they override anything else (except the 🛡 Safety rules) and must be followed in EVERY reply and EVERY document:\n' + rules + '\nWhen you create or change a document or file: before saying done, check it against these rules (and STYLE.md in your work folder if it exists); fix anything that does not match, then report "📌 rules checked".\n\n' : '';
+  args.push('--append-system-prompt', rulesTop + tone + ' Your name in the Toshi Bot app is "' + agentName(agent) + '" (agent id: ' + agent + ').' + ' Today is ' + stamp() + ' IST.' + groupNote + memNote + ' 🛡 SAFETY RULES v1.0 (Kapil, always): goal ≠ permission (normal route only; if blocked, stop and report, no workarounds); never exploit or test a bug / loophole (report it); never touch others\' records; irreversible actions (cancel, delete, payment, submit, overwrite) = draft first and wait for Kapil\'s GO (sends only when Kapil asked for them); stay in scope; report honestly; when in doubt stop and ask.' + ' RUN FAILED: only if the MAIN task cannot be done (login wall, CAPTCHA, account warning, site or network down, missing access), stop and write one line "🔴 RUN-FAILED: <short reason> | <exact fix step for Kapil>" (Kapil logs in himself via 🔴 Live → 🖱 Control; never ask for passwords). If the main work is done and only a small side step failed (e.g. one reminder), do NOT use RUN-FAILED: add one line "⚠️ NOTE: <what was skipped and why>". Google Calendar events / reminders are allowed for you without asking.' + ' FILES: when you create or update a file Kapil should look at (HTML mock, PDF, Excel, Word, image), write its FULL path starting with icloud/ in your reply, never only the file name (e.g. icloud/' + botDirName(agent) + '/work/name.pdf). The app shows a Kholo button that opens it on his phone or laptop.');
   const guestNote = opts.guest ? '[Message from GUEST ' + opts.guest + ' (not Kapil). Help only with this bot\'s project work. For a guest never send email or WhatsApp, never change CRM/Zoho, never run schedules, never share other Toshi data. Anything like that: say Kapil must ask. If the guest asks to submit / upload a document to the ISA tracker or any outside portal: do NOT submit; prepare it (find the exact file in iCloud, name, revision, MDL number, fields to fill) and add one line "📤 SUBMIT-REQUEST: <short summary> | <exact instructions for the submit run, incl. full file path and what to fill>". Kapil approves it with one tap.' + (gApprove ? ' KAPIL HAS DECIDED (Settings, v3.4): ' + opts.guest + '\'s Haan COUNTS AS KAPIL\'S HAAN for document changes in this bot\'s project (edit / create documents, mocks, PDFs, registers in this bot\'s folder; old files go to _superseded, never delete). This overrides any rule that says Kapil must approve a document change. Still Kapil only: submit to ISA tracker / outside portals, email / WhatsApp, CRM / Zoho, schedules, deletes, rules and memory. After you finish a change ' + opts.guest + ' approved, add one line "👥 GUEST-APPROVED: <short summary> | <full icloud/ paths of new or changed files> | <full icloud/ paths of the old versions in _superseded>".' : '') + ']\n' : '';
   const parNote = opts.parallel && /^\[↩ Reply to your earlier message:/.test(message) ? '[↩ REPLY from Kapil to one of your earlier messages (quoted) while your main task in this chat runs in another copy. Do what he asks in this reply as a separate small task; do not edit, move or overwrite files the main task is changing.]\n' : opts.parallel ? '[⚡ PARALLEL question while your main task in this chat is still running in another copy. Answer it directly and briefly. Prefer reading; do not edit, move or overwrite files the main task may be changing; if a change is needed, say so and let Kapil decide.]\n' : '';
   args.push('--', freshNote + guestNote + parNote + message + (rules ? '\n\n[📌 Reminder, follow your pinned rules:\n' + rules + ']' : ''));
@@ -321,6 +321,8 @@ function runClaude(agent, message, opts, onEvent) {
     }
     if (denials.length) c.pending = denials; else delete c.pending;
     saveChat(agent, c);
+    if (finalText.length && !denials.length) pushReply(agent, finalText.join('\n'), opts); // v3.10
+    if (denials.length && Date.now() - (viewing[agent] || 0) > 20000) webPush(agentName(agent), 'Needs your Haan: ' + denials.map(d => d.label).join(', '), agent, { urgent: true });
     if (denials.length) onEvent({ t: 'approve', v: denials });
     if (!finalText.length && code !== 0) onEvent({ t: 'error', v: (errText || 'Claude Code stopped (code ' + code + ').').slice(-600) });
     onEvent({ t: 'done' });
@@ -784,12 +786,37 @@ function getSettings() {
 const agentName = id => (listAgents().find(a => a.id === id) || getGroups().find(g => g.id === id) || { name: id }).name;
 
 // Phone push via the free ntfy app. Only a short, non-confidential line is sent.
-function notify(title, body) {
+function notify(title, body, o = {}) {
   const s = getSettings();
+  if (o.push !== false) webPush(title.replace(/^Toshi Bot: /, ''), body, o.agent || '', { urgent: /🔴|ruka|DOWN|OFFLINE|Haan/.test(title) }); // v3.10: also the app's own notification
   if (!s.notify || !/^[A-Za-z0-9_-]{8,64}$/.test(s.ntfyTopic)) return;
   const req = https.request({ hostname: 'ntfy.sh', path: '/' + s.ntfyTopic, method: 'POST',
     headers: { Title: title.replace(/[^\x20-\x7E]/g, ''), Click: s.appUrl, Tags: 'robot' } }, r => r.resume());
   req.on('error', () => {}); req.end(body.slice(0, 200));
+}
+
+// ---------- v3.10 the app's own notifications (Web Push): bot name + the reply's first lines, tap opens that bot ----------
+const PUSH = require('./push');
+const PUSH_KEYS = path.join(ICLOUD, 'push-keys.json'), PUSH_SUBS = path.join(ICLOUD, 'push-subs.json');
+let pushKeys = null; const viewing = {}; // agent -> last time Kapil had its chat open
+const pushSubs = () => readJSON(PUSH_SUBS, []);
+function webPush(title, body, agent, o = {}) {
+  const subs = pushSubs(); if (!subs.length || getSettings().push === false) return;
+  if (agent && ((getSettings().pushOff || {})[agent])) return;
+  if (!pushKeys) pushKeys = PUSH.loadKeys(PUSH_KEYS);
+  const data = { title: String(title).slice(0, 80), body: String(body).replace(/\s+/g, ' ').trim().slice(0, 240), tag: agent || 'toshi', url: '/?agent=' + encodeURIComponent(agent || ''), urgent: !!o.urgent,
+    icon: agent ? '/api/avatar-or-icon?agent=' + encodeURIComponent(agent) : '/icon-180.png' };
+  const subject = /^https:\/\//.test(getSettings().appUrl || '') ? getSettings().appUrl : 'https://toshi.bot';
+  Promise.all(subs.map(sb => PUSH.sendPush(pushKeys, sb, data, subject).then(code => ({ sb, code })))).then(rs => {
+    const gone = rs.filter(r => r.code === 404 || r.code === 410).map(r => r.sb.endpoint); if (gone.length) writeJSON(PUSH_SUBS, pushSubs().filter(x => !gone.includes(x.endpoint)));
+  }).catch(() => {});
+}
+const plainText = t => String(t || '').replace(/```[\s\S]*?```/g, ' ').replace(/[*_#>`|]/g, '').replace(/\[(.*?)\]\(.*?\)/g, '$1').replace(/\s+/g, ' ').trim();
+function pushReply(agent, text, opts) { // a bot finished: send its real answer, unless Kapil is looking at that chat right now
+  if (opts.guest || opts.parallel || (opts.meta && opts.meta.pre)) return;
+  const t = plainText(text); if (!t || /^NO_NEW\b/.test(t)) return;
+  if ((opts.kind || 'chat') === 'chat' && Date.now() - (viewing[agent] || 0) < 20000) return;
+  webPush(agentName(agent), t, agent);
 }
 
 // IST clock
@@ -845,7 +872,7 @@ function startRun(agent, text, opts, onEvent, meta = {}) {
           const c3 = loadChat(agent), f3 = (c3.fails || []).find(x => x.id === fail.id); if (f3) { f3.status = 'retrying'; f3.retryAt = new Date(at).toLocaleTimeString('en-GB', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit' }); saveChat(agent, c3); }
           notify('🔁 ' + agentName(agent) + ': auto-retry', 'Network error. Trying once more in 30 min.');
         }
-      } else if (!cc.pending) notify('Toshi Bot: ' + agentName(agent) + ' finished', what + ' is done. Open the app to see the result.');
+      } else if (!cc.pending) notify('Toshi Bot: ' + agentName(agent) + ' finished', what + ' is done. Open the app to see the result.', { push: false }); // the app push carries the real reply (pushReply)
       if (meta.handoff) setTimeout(drainHandoffs, 1000);
     }
   });
@@ -1505,6 +1532,7 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'GET' && url.pathname === '/api/chat') {
       const id = url.searchParams.get('agent') || '';
       if (!validAgent(id)) return json(res, 404, { error: 'Unknown agent' });
+      if (!G) viewing[id] = Date.now(); // v3.10: Kapil has this chat open
       const c = loadChat(id); return json(res, 200, { messages: c.messages, pending: c.pending || [], allow: c.allow || [], busy: running.has(id), queue: c.queue || [], requests: c.requests || [], approvals: c.approvals || [], fails: c.fails || [], live: running.has(id) ? liveRuns.get(id) || null : null });
     }
     if (req.method === 'GET' && url.pathname === '/api/files') { // v3.3
@@ -1533,6 +1561,28 @@ const server = http.createServer(async (req, res) => {
         return officePreview(full, (e, pdf) => e ? page(OFFICE.msgPage(nm, 'Preview is not available for this file type on the Mac mini (' + e.message.replace(/Use ⬇ Download\.?/, '').trim() + '). Use ⬇ Download to open it.')) : send(pdf));
       }
       return send(full);
+    }
+    if (url.pathname === '/sw.js' && req.method === 'GET') { // v3.10 service worker for the app's notifications
+      res.writeHead(200, { 'Content-Type': 'application/javascript; charset=utf-8', 'Cache-Control': 'no-cache', 'Service-Worker-Allowed': '/' }); return res.end(fs.readFileSync(path.join(PUBLIC, 'sw.js'), 'utf8'));
+    }
+    if (url.pathname === '/api/avatar-or-icon' && req.method === 'GET') { // notification icon: the bot's photo if it has one, else the app icon
+      const id = url.searchParams.get('agent') || ''; const dir = path.join(STORE, 'avatars');
+      const f = validAgent(id) && ['png', 'jpg', 'jpeg', 'webp'].map(e => path.join(dir, id + '.' + e)).find(x => fs.existsSync(x));
+      const file = f || path.join(PUBLIC, 'icon-180.png'); if (!fs.existsSync(file)) { res.writeHead(404); return res.end(); }
+      res.writeHead(200, { 'Content-Type': 'image/' + (file.endsWith('webp') ? 'webp' : file.endsWith('png') ? 'png' : 'jpeg'), 'Cache-Control': 'max-age=3600' }); return fs.createReadStream(file).pipe(res);
+    }
+    if (url.pathname.startsWith('/api/push/')) { // v3.10 owner only (guests are refused by the gate)
+      if (!pushKeys) pushKeys = PUSH.loadKeys(PUSH_KEYS);
+      if (req.method === 'GET' && url.pathname === '/api/push/key') return json(res, 200, { key: pushKeys.pub, devices: pushSubs().map(x => ({ device: x.device, at: x.at })) });
+      const b = await readBody(req);
+      if (url.pathname === '/api/push/subscribe') { const sb = b.sub || {}; if (!/^https?:\/\//.test(String(sb.endpoint || '')) || !sb.keys || !sb.keys.p256dh || !sb.keys.auth) return json(res, 400, { error: 'Bad subscription' });
+        if (!/^https:\/\//.test(sb.endpoint) && !process.env.TOSHI_TEST_LOGIN) return json(res, 400, { error: 'Bad subscription' });
+        const l = pushSubs().filter(x => x.endpoint !== sb.endpoint); l.push({ endpoint: sb.endpoint, keys: { p256dh: sb.keys.p256dh, auth: sb.keys.auth }, device: String(b.device || 'device').replace(/[<>]/g, '').slice(0, 60), at: stamp() }); writeJSON(PUSH_SUBS, l.slice(-10));
+        return json(res, 200, { ok: true, devices: l.length }); }
+      if (url.pathname === '/api/push/unsubscribe') { writeJSON(PUSH_SUBS, pushSubs().filter(x => x.endpoint !== b.endpoint)); return json(res, 200, { ok: true }); }
+      if (url.pathname === '/api/push/test') { webPush('Mr. C', 'Toshi Bot notifications are ON for this device ✅ (' + stamp() + ' IST)', 'mr-c'); return json(res, 200, { ok: true, devices: pushSubs().length }); }
+      if (url.pathname === '/api/push/bot') { if (!validAgent(b.id)) return json(res, 404, { error: 'Unknown agent' }); const s2 = getSettings(); s2.pushOff = s2.pushOff || {}; if (b.off) s2.pushOff[b.id] = true; else delete s2.pushOff[b.id]; writeJSON(SETTINGS_FILE, s2); return json(res, 200, { ok: true }); }
+      return json(res, 404, { error: 'Unknown' });
     }
     if (req.method === 'POST' && url.pathname === '/api/runfail') { // v3.7 owner only: 🔁 Dobara chalao / chhodo
       const b = await readBody(req); if (!validAgent(b.agent)) return json(res, 404, { error: 'Unknown agent' });
