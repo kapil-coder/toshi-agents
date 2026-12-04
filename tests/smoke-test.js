@@ -453,6 +453,8 @@ const fails = []; const check = (ok, what) => { console.log((ok ? '  ✓ ' : '  
       await p.evaluate(() => fetch('/api/push/test', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })); await p.waitForTimeout(1500);
       let ok = false; try { const msg = JSON.parse(PUSH.decryptForTest(ua.getPrivateKey(), auth, got[0].b)); ok = msg.title === 'Mr. C' && /ON for this device/.test(msg.body) && /^vapid t=.+, k=/.test(got[0].h.authorization) && got[0].h['content-encoding'] === 'aes128gcm'; } catch (e) { console.log('push decrypt failed', e.message); }
       check(sr.ok && ok, 'App notification: encrypted Web Push arrives and decrypts (title = bot name)');
+      { const tr = await p.evaluate(() => fetch('/api/push/test', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }).then(r => r.json()));
+        check(tr.results && tr.results[0] && /^201/.test(tr.results[0].code) && tr.results[0].device === 'Test phone', 'Send test shows each device result (201 = accepted)'); }
       await p.evaluate(() => fetch('/api/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ agent: 'suzuki-bot', message: 'push reply check' }) }).then(r => r.text()));
       await p.waitForTimeout(1200); let rep = null; try { rep = JSON.parse(PUSH.decryptForTest(ua.getPrivateKey(), auth, got[got.length - 1].b)); } catch {}
       check(rep && rep.title === 'Suzuki Bot' && /Smoke test reply: push reply check/.test(rep.body) && rep.url.includes('agent=suzuki-bot'), 'Bot reply notification: bot name + reply text, tap opens that bot');

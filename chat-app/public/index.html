@@ -13,7 +13,7 @@
 <meta name="theme-color" content="#16202f">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&family=Manrope:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap">
 <style>
-/* Toshi Bot Chat App v3.10 rev A (04-12-2026). Same look as the approved mock. */
+/* Toshi Bot Chat App v3.10 rev B (04-12-2026). Same look as the approved mock. */
 :root{
   --bg:#eef1f6; --surface:#ffffff; --surface-2:#f4f6fa; --line:#d9deea;
   --fg:#16202f; --muted:#5d6a80; --accent:#e58a1f; --accent-ink:#ffffff;
@@ -1717,6 +1717,7 @@ async function loadSettings() {
     }
   }
   { const r = Object.assign({ on: true, time: '08:00' }, s.report || {}); $('repOn').checked = r.on; $('repTime').value = r.time; } // v3.6
+  showPushDevices(); // v3.10 rev B
   if (s.hbView) { // v3.5
     $('hcUrl').value = s.hcPing || ''; const h = s.hbView, sp = h.spans.slice(-3).reverse();
     $('hbNote').textContent = (h.netDown ? '🔴 Internet down now. ' : '') + (h.ping ? (h.lastPing ? '💓 Last ping ' + new Date(h.lastPing).toLocaleTimeString('en-GB', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit' }) + ' IST. ' : '💓 Ping not sent yet. ') : '⚠️ Mac offline alert not set (paste Ping URL below). ') +
@@ -1906,19 +1907,26 @@ $('groupAddBtn').onclick = () => { const v = $('newGroup').value.trim(); if (!v)
 const isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent), isStandaloneApp = window.navigator.standalone === true || window.matchMedia('(display-mode: standalone)').matches;
 const keyBytes = k => { const p = '='.repeat((4 - k.length % 4) % 4), b = atob((k + p).replace(/-/g, '+').replace(/_/g, '/')); return Uint8Array.from(b, c => c.charCodeAt(0)); };
 const deviceName = () => (isIOS ? 'iPhone' : /Mac/.test(navigator.userAgent) ? 'Mac' : /Android/.test(navigator.userAgent) ? 'Android' : 'Computer') + ' · ' + (/Edg\//.test(navigator.userAgent) ? 'Edge' : /Chrome\//.test(navigator.userAgent) ? 'Chrome' : /Safari\//.test(navigator.userAgent) ? 'Safari' : 'Browser');
-async function enablePush() {
+function enablePush() { // v3.10 rev B: ask permission FIRST, inside the tap (iPhone needs that), then subscribe
   const msg = t => { $('pushMsg').textContent = t; };
+  if (!('Notification' in window)) return enablePush2(msg);
+  let p; try { p = Notification.requestPermission(); } catch (e) { p = Promise.resolve(Notification.permission); }
+  Promise.resolve(p).then(() => enablePush2(msg));
+}
+async function enablePush2(msg) {
   if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) return msg(isIOS && !isStandaloneApp ? 'iPhone: pehle Safari → Share → "Add to Home Screen", phir Home Screen wale Toshi Bot icon se kholkar yeh button dabayein.' : 'Is browser mein notifications nahi chalti. Chrome / Safari (Mac) ya iPhone Home Screen app use karein.');
   try {
     msg('…'); const reg = await navigator.serviceWorker.register('/sw.js'); await navigator.serviceWorker.ready;
-    const perm = await Notification.requestPermission(); if (perm !== 'granted') return msg('Permission nahi mili. iPhone Settings → Notifications → Toshi Bot → Allow.');
+    if (Notification.permission !== 'granted') return msg('Permission nahi mili (' + Notification.permission + '). iPhone Settings → Notifications → Toshi Bot → Allow Notifications ON, phir dobara dabayein.');
     const { key } = await (await fetch('/api/push/key')).json();
     const sub = (await reg.pushManager.getSubscription()) || await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyBytes(key) });
     const r = await post('/api/push/subscribe', { sub: sub.toJSON(), device: deviceName() }); msg('✅ Chalu ho gaya (' + r.devices + ' device). "Send test" dabakar dekhein.');
   } catch (e) { msg('Nahi hua: ' + e.message); }
 }
 $('pushOn').onclick = enablePush;
-$('pushTest').onclick = () => post('/api/push/test', {}).then(r => { $('pushMsg').textContent = r.devices ? 'Test bheja ✓ (' + r.devices + ' device)' : 'Pehle "Is device par chalu karo" dabayein.'; }).catch(e => { $('pushMsg').textContent = e.message; });
+$('pushTest').onclick = () => { $('pushMsg').textContent = 'Bhej raha hoon…'; post('/api/push/test', {}).then(r => { $('pushMsg').textContent = !r.devices ? 'Koi device chalu nahi hai. Pehle "Is device par chalu karo" dabayein (iPhone: Home Screen wale icon se).' : (r.results || []).map(x => x.device + ': ' + (/^20\d/.test(x.code) ? '✅ bheja (Apple / browser ne le liya)' : '❌ ' + x.code)).join(' · '); showPushDevices(); }).catch(e => { $('pushMsg').textContent = e.message; }); };
+async function showPushDevices() { try { const d = await (await fetch('/api/push/key')).json(); let box = $('pushDev'); if (!box) { box = el('div', 'note'); box.id = 'pushDev'; $('pushMsg').parentNode.after(box); }
+  box.textContent = d.devices.length ? 'Chalu devices: ' + d.devices.map(x => x.device + ' (' + x.at + (x.last ? ', last: ' + (/^20\d/.test(x.last) ? 'OK ' : x.last + ' ') + x.lastAt : '') + ')').join(' · ') : 'Abhi koi device chalu nahi.' + (isIOS && !isStandaloneApp ? ' Aap Safari tab mein hain: Home Screen wale Toshi Bot icon se kholein.' : ''); } catch {} }
 if (!GUEST && 'serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {}); // keeps the device's notifications alive
 // tap on a notification -> open that bot
 function openFromNotice(url) { try { const a = new URL(url, location.origin).searchParams.get('agent'); if (a && (agents.some(x => x.id === a) || groups.some(g => g.id === a))) { selectChat(a); if (typeof openChatView === 'function' && isPhone()) openChatView(); } } catch {} }

@@ -9,7 +9,7 @@ const path = require('path');
 const os = require('os');
 const { spawn, execFile } = require('child_process');
 
-const VERSION = 'v3.10 rev A';
+const VERSION = 'v3.10 rev B';
 const PORT = Number(process.env.PORT || 3737);
 const HOST = process.env.HOST || '127.0.0.1'; // local only; use Tailscale later for MacBook/iPhone
 const PROJECT = path.resolve(__dirname, '..');
@@ -801,15 +801,18 @@ const PUSH_KEYS = path.join(ICLOUD, 'push-keys.json'), PUSH_SUBS = path.join(ICL
 let pushKeys = null; const viewing = {}; // agent -> last time Kapil had its chat open
 const pushSubs = () => readJSON(PUSH_SUBS, []);
 function webPush(title, body, agent, o = {}) {
-  const subs = pushSubs(); if (!subs.length || getSettings().push === false) return;
-  if (agent && ((getSettings().pushOff || {})[agent])) return;
+  const subs = pushSubs(); if (!subs.length || getSettings().push === false) return Promise.resolve([]);
+  if (agent && ((getSettings().pushOff || {})[agent])) return Promise.resolve([]);
   if (!pushKeys) pushKeys = PUSH.loadKeys(PUSH_KEYS);
   const data = { title: String(title).slice(0, 80), body: String(body).replace(/\s+/g, ' ').trim().slice(0, 240), tag: agent || 'toshi', url: '/?agent=' + encodeURIComponent(agent || ''), urgent: !!o.urgent,
     icon: agent ? '/api/avatar-or-icon?agent=' + encodeURIComponent(agent) : '/icon-180.png' };
   const subject = /^https:\/\//.test(getSettings().appUrl || '') ? getSettings().appUrl : 'https://toshi.bot';
-  Promise.all(subs.map(sb => PUSH.sendPush(pushKeys, sb, data, subject).then(code => ({ sb, code })))).then(rs => {
-    const gone = rs.filter(r => r.code === 404 || r.code === 410).map(r => r.sb.endpoint); if (gone.length) writeJSON(PUSH_SUBS, pushSubs().filter(x => !gone.includes(x.endpoint)));
-  }).catch(() => {});
+  return Promise.all(subs.map(sb => PUSH.sendPush(pushKeys, sb, data, subject).then(code => ({ sb, code: String(code) })))).then(rs => {
+    const gone = rs.filter(r => /^(404|410)\b/.test(r.code)).map(r => r.sb.endpoint);
+    const l = pushSubs().filter(x => !gone.includes(x.endpoint)).map(x => { const r = rs.find(y => y.sb.endpoint === x.endpoint); return r ? { ...x, last: r.code.slice(0, 200), lastAt: stamp() } : x; }); writeJSON(PUSH_SUBS, l); // v3.10 rev B: remember each device's last result
+    if (rs.some(r => !/^20\d/.test(r.code))) console.log('web push:', rs.map(r => r.sb.device + ' ' + r.code).join(' | '));
+    return rs.map(r => ({ device: r.sb.device, code: r.code }));
+  }).catch(e => [{ device: '?', code: 'error ' + e.message }]);
 }
 const plainText = t => String(t || '').replace(/```[\s\S]*?```/g, ' ').replace(/[*_#>`|]/g, '').replace(/\[(.*?)\]\(.*?\)/g, '$1').replace(/\s+/g, ' ').trim();
 function pushReply(agent, text, opts) { // a bot finished: send its real answer, unless Kapil is looking at that chat right now
@@ -1573,14 +1576,14 @@ const server = http.createServer(async (req, res) => {
     }
     if (url.pathname.startsWith('/api/push/')) { // v3.10 owner only (guests are refused by the gate)
       if (!pushKeys) pushKeys = PUSH.loadKeys(PUSH_KEYS);
-      if (req.method === 'GET' && url.pathname === '/api/push/key') return json(res, 200, { key: pushKeys.pub, devices: pushSubs().map(x => ({ device: x.device, at: x.at })) });
+      if (req.method === 'GET' && url.pathname === '/api/push/key') return json(res, 200, { key: pushKeys.pub, devices: pushSubs().map(x => ({ device: x.device, at: x.at, last: x.last || '', lastAt: x.lastAt || '' })) });
       const b = await readBody(req);
       if (url.pathname === '/api/push/subscribe') { const sb = b.sub || {}; if (!/^https?:\/\//.test(String(sb.endpoint || '')) || !sb.keys || !sb.keys.p256dh || !sb.keys.auth) return json(res, 400, { error: 'Bad subscription' });
         if (!/^https:\/\//.test(sb.endpoint) && !process.env.TOSHI_TEST_LOGIN) return json(res, 400, { error: 'Bad subscription' });
         const l = pushSubs().filter(x => x.endpoint !== sb.endpoint); l.push({ endpoint: sb.endpoint, keys: { p256dh: sb.keys.p256dh, auth: sb.keys.auth }, device: String(b.device || 'device').replace(/[<>]/g, '').slice(0, 60), at: stamp() }); writeJSON(PUSH_SUBS, l.slice(-10));
         return json(res, 200, { ok: true, devices: l.length }); }
       if (url.pathname === '/api/push/unsubscribe') { writeJSON(PUSH_SUBS, pushSubs().filter(x => x.endpoint !== b.endpoint)); return json(res, 200, { ok: true }); }
-      if (url.pathname === '/api/push/test') { webPush('Mr. C', 'Toshi Bot notifications are ON for this device ✅ (' + stamp() + ' IST)', 'mr-c'); return json(res, 200, { ok: true, devices: pushSubs().length }); }
+      if (url.pathname === '/api/push/test') { const rs = await webPush('Mr. C', 'Toshi Bot notifications are ON for this device ✅ (' + stamp() + ' IST)', ''); return json(res, 200, { ok: true, devices: pushSubs().length, results: rs }); }
       if (url.pathname === '/api/push/bot') { if (!validAgent(b.id)) return json(res, 404, { error: 'Unknown agent' }); const s2 = getSettings(); s2.pushOff = s2.pushOff || {}; if (b.off) s2.pushOff[b.id] = true; else delete s2.pushOff[b.id]; writeJSON(SETTINGS_FILE, s2); return json(res, 200, { ok: true }); }
       return json(res, 404, { error: 'Unknown' });
     }
