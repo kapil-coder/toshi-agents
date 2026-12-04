@@ -1,4 +1,4 @@
-// Toshi Bot v3.10 rev B (04-12-2026): Web Push (the app's own phone / Mac notifications), no npm packages.
+// Toshi Bot v3.10 rev C (04-12-2026): Web Push (the app's own phone / Mac notifications), no npm packages.
 // RFC 8291 (aes128gcm payload encryption) + RFC 8292 (VAPID, ES256). Keys and subscriptions stay in iCloud on the Mac.
 'use strict';
 const crypto = require('crypto'), fs = require('fs'), https = require('https'), http = require('http');
@@ -43,8 +43,7 @@ function sendPush(keys, sub, data, subject) {
     const body = encrypt(sub, JSON.stringify(data));
     const headers = { 'Content-Type': 'application/octet-stream', 'Content-Encoding': 'aes128gcm', TTL: '86400', Urgency: data.urgent ? 'high' : 'normal',
       Authorization: 'vapid t=' + vapidJwt(keys, sub.endpoint, subject) + ', k=' + keys.pub, 'Content-Length': body.length };
-    if (data.tag) headers.Topic = String(data.tag).replace(/[^A-Za-z0-9_-]/g, '').slice(0, 32) || undefined;
-    if (!headers.Topic) delete headers.Topic;
+    // v3.10 rev C: no Topic header (Apple answers 400 BadWebPushTopic); grouping per bot uses the notification tag in the payload
     const mod = u.protocol === 'http:' ? http : https;
     const r = mod.request(u, { method: 'POST', headers, timeout: 15000 }, res => { let t = ''; res.on('data', c => { if (t.length < 300) t += c; }); res.on('end', () => resolve(res.statusCode + (res.statusCode >= 300 ? ' ' + t.replace(/\s+/g, ' ').slice(0, 160) : ''))); });
     r.on('timeout', () => { r.destroy(); resolve('0 timeout'); }); r.on('error', e => resolve('0 ' + (e.code || e.message))); r.end(body);
