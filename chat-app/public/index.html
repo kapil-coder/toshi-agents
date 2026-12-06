@@ -13,7 +13,7 @@
 <meta name="theme-color" content="#16202f">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&family=Manrope:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap">
 <style>
-/* Toshi Bot Chat App v3.10 rev D (04-12-2026). Same look as the approved mock. */
+/* Toshi Bot Chat App v3.10 rev E (06-12-2026). Same look as the approved mock. */
 :root{
   --bg:#eef1f6; --surface:#ffffff; --surface-2:#f4f6fa; --line:#d9deea;
   --fg:#16202f; --muted:#5d6a80; --accent:#e58a1f; --accent-ink:#ffffff;
@@ -405,6 +405,7 @@ label:has(> input[type=checkbox]:checked){color:var(--fg)}
       <button type="button" class="newpill" id="newPill" hidden>⬇ Naya jawab aaya</button>
       <div class="files" id="files"></div>
       <div class="replychip" id="replyChip" hidden><span id="replyQ"></span><button type="button" id="replyX" title="Cancel reply">✕</button></div>
+      <div class="tool" id="queueNote" hidden style="margin:0 16px 6px"></div>
       <div class="workbar" id="workBar" hidden title="Tap to see this message in the chat"></div>
       <div class="queue" id="queue" hidden></div>
       <form class="composer" id="form">
@@ -668,7 +669,7 @@ async function queueDo(action, id, message) {
     const d = await r.json(); if (!r.ok) throw new Error(d.error || 'Queue failed');
     showQueue(d.queue); if (action === 'now' || !isBusy()) setTimeout(() => loadChat().catch(() => {}), 900);
     if (action === 'add' && isBusy()) { const q = $('queue'); q.classList.add('flash'); q.scrollIntoView({ block: 'nearest' }); setTimeout(() => q.classList.remove('flash'), 2500); // v3.8 rev G: your message is in the queue, not lost
-      const n = el('div', 'tool', '⏳ Aapka message queue mein hai. Bot pehle abhi wala kaam poora karega' + (curLive && curLive.task && !busyAgents.has(cur) ? ' (“' + curLive.task.slice(0, 60) + '…”)' : '') + '. Turant chahiye to ⚡ Parallel ya ➕ Add to task dabayein.'); $('msgs').append(n); scroll(true); setTimeout(() => n.remove(), 9000); }
+      const n = $('queueNote'); n.textContent = '⏳ Aapka message queue mein hai. Bot pehle abhi wala kaam poora karega' + (curLive && curLive.task && !busyAgents.has(cur) ? ' (“' + curLive.task.slice(0, 60) + '…”)' : '') + '. Turant chahiye to ⚡ Parallel ya ➕ Add to task dabayein.'; n.hidden = false; clearTimeout(n._t); n._t = setTimeout(() => { n.hidden = true; }, 12000); } // v3.10 rev E: outside the chat list, so a re-render cannot wipe it
   } catch (e) { $('msgs').append(el('div', 'err', e.message)); scroll(); }
 }
 try { tone = localStorage.getItem('tone') || 'pro'; cur = localStorage.getItem('agent') || 'mr-c'; } catch {}

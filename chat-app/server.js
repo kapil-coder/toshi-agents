@@ -9,7 +9,7 @@ const path = require('path');
 const os = require('os');
 const { spawn, execFile } = require('child_process');
 
-const VERSION = 'v3.10 rev D';
+const VERSION = 'v3.10 rev E';
 const PORT = Number(process.env.PORT || 3737);
 const HOST = process.env.HOST || '127.0.0.1'; // local only; use Tailscale later for MacBook/iPhone
 const PROJECT = path.resolve(__dirname, '..');
@@ -1549,6 +1549,12 @@ const server = http.createServer(async (req, res) => {
       if (full && full.downloading) { res.writeHead(202, { 'Content-Type': 'text/html; charset=utf-8', 'Content-Security-Policy': 'sandbox' }); return res.end(OFFICE.msgPage('Downloading from iCloud', '"' + full.downloading + '" is in iCloud but not on the Mac mini yet. Download has started; tap Kholo again in about a minute.')); }
       if (!full) { // v3.8 rev K: suggest files with a similar name the bot really wrote
         const want = path.basename(String(url.searchParams.get('path') || '')), key = want.replace(/\.[^.]+$/, '').slice(0, 14).toLowerCase();
+        // v3.10 rev E: same document, newer version (v3 -> v4, new date / time) -> open the newest one
+        const fam = n => n.toLowerCase().replace(/\.[^.]+$/, '').replace(/[_\- ](v\d+|v[a-z]|rev[_ ]?[a-z0-9]+|r\d+)(?=[_\- ]|$)/g, '').replace(/[_\- ]\d{2}-\d{2}-\d{4}([_\- ]\d{4})?/g, '').replace(/[_\- ](draft|final|mock|before-after)(?=[_\- ]|$)/g, '$&');
+        const ext = (want.match(/\.[^.]+$/) || [''])[0].toLowerCase(), wf = fam(want);
+        const newer = Object.entries(filesIdx).filter(([n, l]) => n !== want && n.toLowerCase().endsWith(ext) && fam(n) === wf && l.some(x => (!G || x.a === id) && fs.existsSync(x.p)))
+          .map(([n, l]) => ({ n, t: Math.max(...l.filter(x => fs.existsSync(x.p)).map(x => { try { return fs.statSync(x.p).mtimeMs; } catch { return 0; } })) })).sort((a, b) => b.t - a.t)[0];
+        if (newer && wf.length >= 6) { const q = new URLSearchParams(url.searchParams); q.set('path', newer.n); q.set('was', want); res.writeHead(302, { Location: '/api/file?' + q.toString(), 'Cache-Control': 'no-store' }); return res.end(); }
         const near = key.length >= 5 ? Object.keys(filesIdx).filter(n => n.toLowerCase().includes(key) && n !== want && (!G || (filesIdx[n] || []).some(x => x.a === id))).slice(-6).reverse() : [];
         if (near.length) { res.writeHead(404, { 'Content-Type': 'text/html; charset=utf-8', 'Content-Security-Policy': 'sandbox' }); return res.end(OFFICE.msgPage('File not found', '"' + want + '" was not found. Files with a similar name that the bot made: ' + near.join(' · ') + ' (tap Files 📁 to open them).')); }
         res.writeHead(404, { 'Content-Type': 'text/html; charset=utf-8', 'Content-Security-Policy': 'sandbox' }); return res.end(OFFICE.msgPage('File not found', 'Toshi Bot could not find "' + path.basename(String(url.searchParams.get('path') || '')) + '" in iCloud' + (G ? ' (this bot\'s folder)' : '') + '. It may have been moved or renamed. Ask the bot for the full icloud/… path.')); }
@@ -1559,7 +1565,8 @@ const server = http.createServer(async (req, res) => {
         res.writeHead(200, h); fs.createReadStream(f).pipe(res);
       };
       if (url.searchParams.get('preview') && /\.(xlsx|xlsm|xls|docx|doc|pptx)$/i.test(full)) { // v3.8 rev C: Excel / Word preview built in (no LibreOffice needed)
-        const page = html => { res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'Content-Security-Policy': 'sandbox', 'X-Content-Type-Options': 'nosniff' }); res.end(html); };
+        const was = url.searchParams.get('was'); // v3.10 rev E: say that a newer version was opened
+        const page = html => { if (was) html = html.replace('<body>', '<body><div style="background:#fff4d6;border-bottom:1px solid #e0b44a;padding:6px 10px;font:12.5px sans-serif">"' + was.replace(/[<>&"]/g, '') + '" ab nahi hai; is document ka sabse naya version dikha raha hoon: ' + path.basename(full).replace(/[<>&]/g, '') + '</div>'); res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'Content-Security-Policy': 'sandbox', 'X-Content-Type-Options': 'nosniff' }); res.end(html); };
         const nm = path.basename(full);
         if (/\.(xlsx|xlsm|docx)$/i.test(full)) { try { const b = fs.readFileSync(full); return page(/\.docx$/i.test(full) ? OFFICE.docxHtml(b, nm) : OFFICE.xlsxHtml(b, nm)); } catch (e) { /* fall back to LibreOffice below */ } }
         return officePreview(full, (e, pdf) => e ? page(OFFICE.msgPage(nm, 'Preview is not available for this file type on the Mac mini (' + e.message.replace(/Use ⬇ Download\.?/, '').trim() + '). Use ⬇ Download to open it.')) : send(pdf));

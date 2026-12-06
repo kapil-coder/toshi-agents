@@ -300,7 +300,7 @@ const fails = []; const check = (ok, what) => { console.log((ok ? '  ✓ ' : '  
     p.evaluate(() => fetch('/api/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ agent: 'linkedin-desk', message: 'slowprogress OTHER DEVICE TASK' }) }).then(r => r.text()));
     await p.waitForTimeout(5000);
     await p.fill('#inp', 'my new prompt please'); await p.click('#sendBtn'); await p.waitForTimeout(1200);
-    const wb = await p.evaluate(() => ({ bar: !document.getElementById('workBar').hidden && document.getElementById('workBar').textContent, q: document.getElementById('queue').textContent, msgs: document.getElementById('msgs').textContent }));
+    const wb = await p.evaluate(() => ({ bar: !document.getElementById('workBar').hidden && document.getElementById('workBar').textContent, q: document.getElementById('queue').textContent, msgs: document.getElementById('msgs').textContent + document.getElementById('queueNote').textContent }));
     check(wb.bar && wb.bar.includes('OTHER DEVICE TASK') && wb.q.includes('my new prompt please') && wb.msgs.includes('queue mein hai'), 'Busy bot: bar shows the running task, my prompt shown in the queue');
     await p.waitForTimeout(12000);
     await p.evaluate(() => selectChat('mr-c')); await p.waitForTimeout(600);
@@ -421,7 +421,11 @@ const fails = []; const check = (ok, what) => { console.log((ok ? '  ✓ ' : '  
     { const odir = fs.mkdtempSync(path.join(os.tmpdir(), 'toshi-outside-')), of = path.join(odir, 'C-010_vB_SAM_MOCK.pdf'); fs.writeFileSync(of, '%PDF-1.4');
       await p.evaluate(f => fetch('/api/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ agent: 'investor-desk', message: 'writetest ' + f }) }).then(r => r.text()), of);
       const ws = await p.evaluate(() => fetch('/api/file?agent=investor-desk&path=C-010_vB_SAM_MOCK.pdf').then(r => r.status));
-      check(ws === 200, 'Kholo opens a file at the exact place the bot wrote it (any folder)'); fs.rmSync(odir, { recursive: true, force: true }); }
+      check(ws === 200, 'Kholo opens a file at the exact place the bot wrote it (any folder)');
+      const v4 = path.join(odir, 'Toshi_Group_Salary_Nov2026_DRAFT_v4_06-12-2026.pdf'); fs.writeFileSync(v4, '%PDF-1.4 v4');
+      await p.evaluate(f => fetch('/api/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ agent: 'investor-desk', message: 'writetest ' + f }) }).then(r => r.text()), v4);
+      const old = await p.evaluate(() => fetch('/api/file?agent=investor-desk&path=Toshi_Group_Salary_Nov2026_DRAFT_v3_06-12-2026.pdf').then(async r => [r.status, await r.text(), r.url]));
+      check(old[0] === 200 && old[1].includes('v4') && /was=/.test(old[2]), 'Old version gone (v3) -> Kholo opens the newest version (v4)'); fs.rmSync(odir, { recursive: true, force: true }); }
     // v3.8 phone = Design A: bot list screen -> full-screen chat -> back
     { const mctx = await b.newContext({ viewport: { width: 390, height: 664 }, isMobile: true, hasTouch: true }); const mp = await mctx.newPage(); mp.on('pageerror', e => errs.push('phone: ' + e.message));
       await mp.goto(`http://localhost:${PORT}`); await mp.waitForTimeout(1200);
