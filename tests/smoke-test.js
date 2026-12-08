@@ -283,6 +283,14 @@ const fails = []; const check = (ok, what) => { console.log((ok ? '  ✓ ' : '  
     check(await p.isVisible('#replyChip') && /Reply/.test(await p.textContent('#sendBtn')), '↩ Reply shows the quote above the typing box');
     await p.fill('#inp', 'yes do it'); await p.click('#sendBtn'); await p.waitForTimeout(1800);
     check(await p.evaluate(() => { const m = [...document.querySelectorAll('#msgs .m.me')].pop(); return !!(m && m.querySelector('.rq') && /PDF ready/.test(m.querySelector('.rq').textContent) && /yes do it/.test(m.textContent)); }), 'Reply bubble shows the quoted message');
+    { const a0 = await p.evaluate(() => cur), other = a0 === 'mr-c' ? 'linkedin-desk' : 'mr-c'; // v3.10 rev G: reply + typed text stay with their bot
+      await p.locator('#msgs .m.bot .acts button', { hasText: 'Reply' }).last().click(); await p.fill('#inp', 'half typed for this bot');
+      await p.evaluate(o => selectChat(o), other); await p.waitForTimeout(900);
+      const away = await p.evaluate(() => [document.getElementById('replyChip').hidden, document.getElementById('inp').value, document.getElementById('sendBtn').textContent]);
+      await p.evaluate(a => selectChat(a), a0); await p.waitForTimeout(1200);
+      const back = await p.evaluate(() => [document.getElementById('replyChip').hidden, document.getElementById('inp').value]);
+      check(away[0] === true && away[1] === '' && !/Reply/.test(away[2]) && back[0] === false && back[1] === 'half typed for this bot', 'Switching bots: ↩ reply and typed text stay with their own bot');
+      await p.evaluate(() => clearReply()); await p.fill('#inp', ''); }
     await p.fill('#inp', 'slowprogress main job'); await p.click('#sendBtn'); await p.waitForTimeout(1200);
     await p.locator('#msgs .m.bot .acts button', { hasText: 'Reply' }).last().click(); await p.fill('#inp', 'quick reply while busy'); await p.click('#sendBtn'); await p.waitForTimeout(2500);
     const rb = await p.evaluate(() => ({ par: [...document.querySelectorAll('#msgs .m.me.par, #msgs .m.me.side')].some(m => /quick reply while busy/.test(m.textContent)), q: document.getElementById('queue').textContent.includes('quick reply while busy') }));

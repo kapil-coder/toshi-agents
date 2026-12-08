@@ -13,7 +13,7 @@
 <meta name="theme-color" content="#16202f">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&family=Manrope:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap">
 <style>
-/* Toshi Bot Chat App v3.10 rev F (08-12-2026). Same look as the approved mock. */
+/* Toshi Bot Chat App v3.10 rev G (08-12-2026). Same look as the approved mock. */
 :root{
   --bg:#eef1f6; --surface:#ffffff; --surface-2:#f4f6fa; --line:#d9deea;
   --fg:#16202f; --muted:#5d6a80; --accent:#e58a1f; --accent-ink:#ffffff;
@@ -750,7 +750,7 @@ function curInfo() {
 }
 function toggleGroup(gid) { openGroups.has(gid) ? openGroups.delete(gid) : openGroups.add(gid); saveOpen(); filterAgents(); }
 function selectChat(id) {
-  if (cur === id) return; forceBottom = true; closeFind(); $('viewer').hidden = true; cur = id; attached = []; showFiles(); try { localStorage.setItem('agent', cur); } catch {}
+  if (cur === id) return; forceBottom = true; closeFind(); $('viewer').hidden = true; keepDraft(cur); cur = id; keepDraft(id, true); /* v3.10 rev G: reply + typed text stay with their own bot */ attached = []; showFiles(); try { localStorage.setItem('agent', cur); } catch {}
   // v3.5 rev B: switch at once (phone): mark the tapped bot, show its name and "Loading…", keep the bot strip where it is; only groups rebuild the list
   if (groups.some(g => g.id === id) || ![...document.querySelectorAll('#side .agent[data-id]')].some(b => b.dataset.id === id)) { loadAgents(); loadSched().catch(() => {}); return; }
   document.querySelectorAll('#side .agent').forEach(b => { b.classList.toggle('on', b.dataset.id === id); const ag = b.dataset.id === id && agents.find(x => x.id === id); if (ag) { ag.unread = false; sideState(b, ag); } }); // opened = read
@@ -1141,7 +1141,15 @@ function takeInput() {
   $('inp').value = ''; growInp(); return v;
 }
 // v3.9 ↩ Reply: quote a bot message; while the bot works the reply runs at once in a parallel copy (main task keeps going)
-var replyTo = null; const RQ_RE = /^\[↩ Reply to your earlier message: «([\s\S]*?)»\]\n/;
+var replyTo = null; const drafts = {};
+function keepDraft(a, restore) { // v3.10 rev G: each bot keeps its own unsent text and ↩ reply
+  if (!a) return;
+  if (!restore) { const t = $('inp').value; if (t.trim() || replyTo) drafts[a] = { t, r: replyTo }; else delete drafts[a]; return; }
+  const d = drafts[a] || {}; delete drafts[a]; $('inp').value = d.t || ''; growInp(); replyTo = d.r || null;
+  if (replyTo) { $('replyQ').textContent = '↩ Replying to: “' + replyTo.slice(-120) + '”'; $('replyChip').hidden = false; } else $('replyChip').hidden = true;
+  syncSend();
+}
+const RQ_RE = /^\[↩ Reply to your earlier message: «([\s\S]*?)»\]\n/;
 function setReply(text) { const q = plain(text).replace(/\s+/g, ' ').trim(); replyTo = q.length > 280 ? '…' + q.slice(-280) : q; $('replyQ').textContent = '↩ Replying to: “' + replyTo.slice(-120) + '”'; $('replyChip').hidden = false; syncSend(); $('inp').focus(); }
 function clearReply() { replyTo = null; $('replyChip').hidden = true; syncSend(); }
 $('replyX').onclick = clearReply;
