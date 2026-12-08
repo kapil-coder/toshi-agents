@@ -448,6 +448,34 @@ const fails = []; const check = (ok, what) => { console.log((ok ? '  ✓ ' : '  
     await p.waitForTimeout(5000);
     { const tx = await p.evaluate(() => fetch('/api/chat?agent=investor-desk').then(r => r.json()).then(d => d.messages.map(m => m.text).join('\n')));
       check(/⏸ Claude limit lagi/.test(tx) && /▶ Auto-continue after the Claude limit/.test(tx), 'Claude limit: work continues by itself when the limit opens'); }
+    // v3.10 rev F: Claude login: long token used, expired token falls back, login error = red card + stuck run + 🔁, check button
+    { const tdir = path.join(tmp, '.toshi'); fs.mkdirSync(tdir, { recursive: true }); const tf = path.join(tdir, 'claude-token');
+      const say = (a, m) => p.evaluate(([a, m]) => fetch('/api/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ agent: a, message: m }) }).then(r => r.text()), [a, m]);
+      const txOf = a => p.evaluate(a => fetch('/api/chat?agent=' + a).then(r => r.json()), a);
+      const av = () => p.evaluate(() => fetch('/api/settings').then(r => r.json()).then(s => s.authView));
+      fs.writeFileSync(tf, 'sk-ant-oat01-goodtokengoodtoken12345\n');
+      await say('investor-desk', 'tokentest');
+      check((await txOf('investor-desk')).messages.slice(-1)[0].text === 'token seen yes', 'Claude login: long token file is used for bot runs');
+      let v = await av(); check(v.method === 'token' && v.daysLeft >= 364 && v.state === 'ok', 'Claude login card: token, ~365 din baaki, 🟢');
+      fs.writeFileSync(tf, 'sk-ant-oat01-expiredexpiredexpired123');
+      await say('investor-desk', 'authfallback');
+      check((await txOf('investor-desk')).messages.slice(-1)[0].text === 'fallback ok', 'Expired token: run falls back to the normal login');
+      fs.unlinkSync(tf);
+      await api('/api/schedules', { agent: 'investor-desk', times: '03:20', days: [], task: 'authtest' });
+      await api('/api/schedules', { action: 'run', id: await schedIdOf('authtest') }); await p.waitForTimeout(2500);
+      let ac = await txOf('investor-desk'); const lastBot = ac.messages.filter(m => m.who === 'bot').pop(), af = (ac.fails || []).pop();
+      check(/^🔴 Run failed \[f:[a-z0-9]+\]: Claude login khatam/.test(lastBot.text) && /claude auth login/.test(lastBot.text) && af && af.status === 'new', 'Login expired: clear red card with the fix (not the raw error)');
+      await p.waitForTimeout(1500); ac = await txOf('investor-desk');
+      { const after = ac.messages.slice(ac.messages.findIndex(m => m.who === 'me' && /authtest/.test(m.text))); check(!after.some(m => /Auto-retry/.test(m.text)) && !after.some(m => /Claude limit lagi/.test(m.text)), 'Login error: no auto-retry, not treated as a usage limit'); }
+      v = await av(); check(v.state === 'bad' && v.method === 'browser' && v.stuck.length === 1 && v.stuck[0].agent === 'investor-desk', 'Claude login card: 🔴, stopped schedule listed');
+      await p.evaluate(() => loadSettings()); await p.waitForTimeout(800);
+      check(/Login khatam/.test(await p.textContent('#authBox')) && (await p.locator('#authBox .btn.pri').count()) === 1, 'Settings shows 🔑 Claude login 🔴 + 🔁 Sab dobara chalao');
+      const rs = await api('/api/claudeauth', { action: 'runStuck' }); await p.waitForTimeout(2500);
+      check(rs.started === 1 && (await txOf('investor-desk')).messages.some(m => m.who === 'me' && /Login ke baad dobara/.test(m.text)), '🔁 Sab dobara chalao re-runs the stopped schedule');
+      const ck = await api('/api/claudeauth', { action: 'check' });
+      check(ck.ok && /🟢/.test(ck.msg) && ck.view.state !== 'bad', '🔍 Abhi check karo: login OK turns the card green');
+      await api('/api/claudeauth', { action: 'clearStuck' }); v = await av(); check(v.stuck.length === 0, 'Chhodo clears the stopped-runs list');
+      await p.evaluate(() => selectChat('mr-c')); await p.waitForTimeout(600); }
     // v3.10 app notifications: real encrypted Web Push to a local test receiver; title = bot name, body = real reply
     { const crypto = require('crypto'), http = require('http'), PUSH = require(path.join(ROOT, 'chat-app', 'push.js'));
       const ua = crypto.createECDH('prime256v1'); ua.generateKeys(); const auth = PUSH.b64u(crypto.randomBytes(16)); const got = [];
@@ -471,7 +499,7 @@ const fails = []; const check = (ok, what) => { console.log((ok ? '  ✓ ' : '  
     check(mtx.includes('Metrics saved for the morning report'), 'METRICS+ line saved');
     const rp = await p.evaluate(() => fetch('/api/report', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ kind: 'weekly' }) }).then(r => r.json()));
     const rhtml = rp.file ? fs.readFileSync(path.join(tmp, rp.file), 'utf8') : '';
-    check(/Follow-ups on time/.test(rhtml) && rhtml.includes('82.5%') && rhtml.includes('58.3%') && rhtml.includes('4 hafton ka trend'), 'Report HTML: % tiles + weekly trend');
+    check(/Follow-ups on time/.test(rhtml) && rhtml.includes('82.5%') && rhtml.includes('58.3%') && rhtml.includes('4 hafton ka trend') && rhtml.includes('Claude login: din baaki'), 'Report HTML: % tiles + weekly trend + Claude login tile');
     if (process.env.REPORT_SHOT) fs.copyFileSync(path.join(tmp, rp.file), process.env.REPORT_SHOT);
     await p.evaluate(() => { document.getElementById('auto').hidden = true; selectChat('linkedin-desk'); }); await p.waitForTimeout(600); await p.evaluate(() => selectChat('mr-c')); await p.waitForTimeout(1200);
     check((await p.textContent('#msgs')).includes('Weekly report') && (await p.locator('#msgs .fchip').count()) >= 1, 'Report note in Mr. C with Kholo chip');
