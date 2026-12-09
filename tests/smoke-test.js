@@ -456,6 +456,18 @@ const fails = []; const check = (ok, what) => { console.log((ok ? '  ✓ ' : '  
     await p.waitForTimeout(5000);
     { const tx = await p.evaluate(() => fetch('/api/chat?agent=investor-desk').then(r => r.json()).then(d => d.messages.map(m => m.text).join('\n')));
       check(/⏸ Claude limit lagi/.test(tx) && /▶ Auto-continue after the Claude limit/.test(tx), 'Claude limit: work continues by itself when the limit opens'); }
+    // v3.10 rev H: permission needed = Haan card, not a failed run
+    { await p.evaluate(() => fetch('/api/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ agent: 'linkedin-desk', message: 'permfailtest' }) }).then(r => r.text()));
+      const pc = await p.evaluate(() => fetch('/api/chat?agent=linkedin-desk').then(r => r.json()));
+      const lastB = pc.messages.filter(m => m.who === 'bot').pop();
+      check(!(pc.fails || []).some(f => /permission/.test(f.reason)) && /🙏 Haan chahiye: Netlify/.test(lastB.text) && pc.pending.length === 1 && /^🙏/.test(pc.pending[0].label), 'Permission needed: Haan card, not a red Run failed');
+      await p.evaluate(() => selectChat('mr-c')); await p.waitForTimeout(600); await p.evaluate(() => selectChat('linkedin-desk')); await p.waitForTimeout(1200);
+      const card = await p.evaluate(() => { const a = [...document.querySelectorAll('#msgs .ask')].pop(); return a ? [a.textContent, a.querySelectorAll('button').length] : ['', 0]; });
+      check(/Netlify/.test(card[0]) && card[1] === 2, 'Haan card shows the stopped step (Haan / Nahi)');
+      await p.locator('#msgs .ask .btn.pri').last().click(); await p.waitForTimeout(1800);
+      const pc2 = await p.evaluate(() => fetch('/api/chat?agent=linkedin-desk').then(r => r.json()));
+      check(!pc2.pending.length && pc2.messages.some(m => m.who === 'me' && /^Haan, approved/.test(m.text)), 'Haan continues the stopped step');
+      await p.evaluate(() => selectChat('mr-c')); await p.waitForTimeout(600); }
     // v3.10 rev F: Claude login: long token used, expired token falls back, login error = red card + stuck run + 🔁, check button
     { const tdir = path.join(tmp, '.toshi'); fs.mkdirSync(tdir, { recursive: true }); const tf = path.join(tdir, 'claude-token');
       const say = (a, m) => p.evaluate(([a, m]) => fetch('/api/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ agent: a, message: m }) }).then(r => r.text()), [a, m]);

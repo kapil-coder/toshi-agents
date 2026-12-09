@@ -9,7 +9,7 @@ const path = require('path');
 const os = require('os');
 const { spawn, execFile } = require('child_process');
 
-const VERSION = 'v3.10 rev G';
+const VERSION = 'v3.10 rev H';
 const PORT = Number(process.env.PORT || 3737);
 const HOST = process.env.HOST || '127.0.0.1'; // local only; use Tailscale later for MacBook/iPhone
 const PROJECT = path.resolve(__dirname, '..');
@@ -231,7 +231,7 @@ function runClaude(agent, message, opts, onEvent) {
   const off = opts.guest ? [...new Set([...(getSettings().knownConnectors || []), 'mcp__playwright', 'mcp__toshicrm'])] : connectorsOff(agent); // v2.8: guest runs get no connectors
   if (off.length) args.push('--disallowedTools', ...off);
   const gObj = opts.guest ? (getSettings().guests || []).find(g => g.name === opts.guest) : null, gApprove = !!(gObj && gObj.canApprove && (gObj.bots || []).includes(agent)); // v3.4
-  const allow = opts.guest ? (gApprove ? [...new Set([...(chat.allow || []), ...(getSettings().allowAll || [])])].filter(t => !SEND_RE.test(t) && !/^mcp__/.test(t)) : []) : [...new Set([...(chat.allow || []), ...(getSettings().allowAll || []), ...(opts.allowOnce || [])])]; // guests: nothing pre-approved // allowAll = approved once for all bots
+  const allow = (opts.guest ? (gApprove ? [...new Set([...(chat.allow || []), ...(getSettings().allowAll || [])])].filter(t => !SEND_RE.test(t) && !/^mcp__/.test(t)) : []) : [...new Set([...(chat.allow || []), ...(getSettings().allowAll || []), ...(opts.allowOnce || [])])]).filter(Boolean); // guests: nothing pre-approved // allowAll = approved once for all bots
   if (allow.length) args.push('--allowedTools', ...allow);
   const tone = opts.tone === 'fun'
     ? 'Tone for this chat: Fun, witty and cheeky (Grok style), still accurate and brief. Hinglish with "aap".'
@@ -247,7 +247,7 @@ function runClaude(agent, message, opts, onEvent) {
   }
   const rules = readRules(agent).trim();
   const rulesTop = rules ? '📌 PINNED RULES from Kapil — they override anything else (except the 🛡 Safety rules) and must be followed in EVERY reply and EVERY document:\n' + rules + '\nWhen you create or change a document or file: before saying done, check it against these rules (and STYLE.md in your work folder if it exists); fix anything that does not match, then report "📌 rules checked".\n\n' : '';
-  args.push('--append-system-prompt', rulesTop + tone + ' Your name in the Toshi Bot app is "' + agentName(agent) + '" (agent id: ' + agent + ').' + ' Today is ' + stamp() + ' IST.' + groupNote + memNote + ' 🛡 SAFETY RULES v1.0 (Kapil, always): goal ≠ permission (normal route only; if blocked, stop and report, no workarounds); never exploit or test a bug / loophole (report it); never touch others\' records; irreversible actions (cancel, delete, payment, submit, overwrite) = draft first and wait for Kapil\'s GO (sends only when Kapil asked for them); stay in scope; report honestly; when in doubt stop and ask.' + ' QUIET: in a scheduled or watch run where nothing needs Kapil (already done today, nothing new, just a check), start the reply with "🔕" so his phone stays quiet; otherwise write normally (his phone shows your first lines).' + ' RUN FAILED: only if the MAIN task cannot be done (login wall, CAPTCHA, account warning, site or network down, missing access), stop and write one line "🔴 RUN-FAILED: <short reason> | <exact fix step for Kapil>" (Kapil logs in himself via 🔴 Live → 🖱 Control; never ask for passwords). If the main work is done and only a small side step failed (e.g. one reminder), do NOT use RUN-FAILED: add one line "⚠️ NOTE: <what was skipped and why>". Google Calendar events / reminders are allowed for you without asking.' + ' FILES: when you create or update a file Kapil should look at (HTML mock, PDF, Excel, Word, image), write its FULL path starting with icloud/ in your reply, never only the file name (e.g. icloud/' + botDirName(agent) + '/work/name.pdf). The app shows a Kholo button that opens it on his phone or laptop.');
+  args.push('--append-system-prompt', rulesTop + tone + ' Your name in the Toshi Bot app is "' + agentName(agent) + '" (agent id: ' + agent + ').' + ' Today is ' + stamp() + ' IST.' + groupNote + memNote + ' 🛡 SAFETY RULES v1.0 (Kapil, always): goal ≠ permission (normal route only; if blocked, stop and report, no workarounds); never exploit or test a bug / loophole (report it); never touch others\' records; irreversible actions (cancel, delete, payment, submit, overwrite) = draft first and wait for Kapil\'s GO (sends only when Kapil asked for them); stay in scope; report honestly; when in doubt stop and ask.' + ' QUIET: in a scheduled or watch run where nothing needs Kapil (already done today, nothing new, just a check), start the reply with "🔕" so his phone stays quiet; otherwise write normally (his phone shows your first lines).' + ' RUN FAILED: only if the MAIN task cannot be done (login wall, CAPTCHA, account warning, site or network down, missing access), stop and write one line "🔴 RUN-FAILED: <short reason> | <exact fix step for Kapil>" (Kapil logs in himself via 🔴 Live → 🖱 Control; never ask for passwords). If the main work is done and only a small side step failed (e.g. one reminder), do NOT use RUN-FAILED: add one line "⚠️ NOTE: <what was skipped and why>". NEEDS HAAN is NOT a failure: if a tool or command was blocked because it needs Kapil\'s permission (deploy, send, payment, a tool not allowed yet), never write RUN-FAILED for it; finish everything else, then write one line "🙏 HAAN-NEEDED: <the exact step still to do>" and stop. The app shows Kapil a Haan card; his Haan continues only that step. Google Calendar events / reminders are allowed for you without asking.' + ' FILES: when you create or update a file Kapil should look at (HTML mock, PDF, Excel, Word, image), write its FULL path starting with icloud/ in your reply, never only the file name (e.g. icloud/' + botDirName(agent) + '/work/name.pdf). The app shows a Kholo button that opens it on his phone or laptop.');
   const guestNote = opts.guest ? '[Message from GUEST ' + opts.guest + ' (not Kapil). Help only with this bot\'s project work. For a guest never send email or WhatsApp, never change CRM/Zoho, never run schedules, never share other Toshi data. Anything like that: say Kapil must ask. If the guest asks to submit / upload a document to the ISA tracker or any outside portal: do NOT submit; prepare it (find the exact file in iCloud, name, revision, MDL number, fields to fill) and add one line "📤 SUBMIT-REQUEST: <short summary> | <exact instructions for the submit run, incl. full file path and what to fill>". Kapil approves it with one tap.' + (gApprove ? ' KAPIL HAS DECIDED (Settings, v3.4): ' + opts.guest + '\'s Haan COUNTS AS KAPIL\'S HAAN for document changes in this bot\'s project (edit / create documents, mocks, PDFs, registers in this bot\'s folder; old files go to _superseded, never delete). This overrides any rule that says Kapil must approve a document change. Still Kapil only: submit to ISA tracker / outside portals, email / WhatsApp, CRM / Zoho, schedules, deletes, rules and memory. After you finish a change ' + opts.guest + ' approved, add one line "👥 GUEST-APPROVED: <short summary> | <full icloud/ paths of new or changed files> | <full icloud/ paths of the old versions in _superseded>".' : '') + ']\n' : '';
   const parNote = opts.parallel && /^\[↩ Reply to your earlier message:/.test(message) ? '[↩ REPLY from Kapil to one of your earlier messages (quoted) while your main task in this chat runs in another copy. Do what he asks in this reply as a separate small task; do not edit, move or overwrite files the main task is changing.]\n' : opts.parallel ? '[⚡ PARALLEL question while your main task in this chat is still running in another copy. Answer it directly and briefly. Prefer reading; do not edit, move or overwrite files the main task may be changing; if a change is needed, say so and let Kapil decide.]\n' : '';
   args.push('--', freshNote + guestNote + parNote + message + (rules ? '\n\n[📌 Reminder, follow your pinned rules:\n' + rules + ']' : ''));
@@ -280,7 +280,7 @@ function runClaude(agent, message, opts, onEvent) {
       if (ev.type === 'system' && ev.subtype === 'init' && Array.isArray(ev.tools)) learnConnectors(ev.tools);
       if (ev.type === 'assistant' && ev.message && Array.isArray(ev.message.content)) {
         for (const c of ev.message.content) {
-          if (c.type === 'text' && c.text.trim()) { const v = saveRunFailLines(agent, message, opts, saveMetricsLines(agent, saveGuestApprovedLines(agent, saveSubmitLines(agent, saveScheduleLines(agent, saveMemoryLines(agent, c.text)), opts.guest), gApprove ? opts.guest : ''), opts.guest)); if (v.trim()) { finalText.push(v); live.texts.push(v.slice(0, 1500)); live.steps.push({ s: '💭 ' + v.replace(/[*#`>]/g, '').replace(/\s+/g, ' ').trim().slice(0, 110), at: Date.now() }); if (live.steps.length > 60) live.steps.shift(); if (live.texts.length > 40) live.texts.shift(); onEvent({ t: 'text', v }); } }
+          if (c.type === 'text' && c.text.trim()) { const v = saveHaanLines(opts, saveRunFailLines(agent, message, opts, saveMetricsLines(agent, saveGuestApprovedLines(agent, saveSubmitLines(agent, saveScheduleLines(agent, saveMemoryLines(agent, c.text)), opts.guest), gApprove ? opts.guest : ''), opts.guest))); if (v.trim()) { finalText.push(v); live.texts.push(v.slice(0, 1500)); live.steps.push({ s: '💭 ' + v.replace(/[*#`>]/g, '').replace(/\s+/g, ' ').trim().slice(0, 110), at: Date.now() }); if (live.steps.length > 60) live.steps.shift(); if (live.texts.length > 40) live.texts.shift(); onEvent({ t: 'text', v }); } }
           if (c.type === 'tool_use') { recordFiles(agent, c.name, c.input); live.tool = toolLabel(c.name); const st = { s: stepText(c.name, c.input), at: Date.now() }; live.steps.push(st); if (live.steps.length > 60) live.steps.shift(); onEvent({ t: 'tool', v: toolLabel(c.name) }); onEvent({ t: 'step', v: st }); if (isSendCall(agent, c.name, c.input)) logSend(agent, c.name, c.input); }
         }
       }
@@ -329,11 +329,12 @@ function runClaude(agent, message, opts, onEvent) {
       if (noAgent) { try { repairAgentFile(path.join(AGENTS_DIR, agent + '.md')); } catch {} }
       if (opts.kind && opts.kind !== 'chat') notify('Toshi Bot: ' + agentName(agent) + ' could not run', 'Open the app to see the reason.');
     }
-    if (denials.length) c.pending = denials; else delete c.pending;
+    if (denials.length) c.pending = denials; else if (opts._haanNeed && !opts.guest) c.pending = [{ tool: '', label: '🙏 ' + opts._haanNeed.slice(0, 240), input: '' }]; else delete c.pending; // v3.10 rev H: a step that needs Kapil's Haan = Haan card, not a failed run
+    const pend = c.pending || [];
     saveChat(agent, c);
     if (finalText.length && !denials.length && !opts._authFail) pushReply(agent, finalText.join('\n'), opts); // v3.10
-    if (denials.length && Date.now() - (viewing[agent] || 0) > 20000) webPush(agentName(agent), 'Needs your Haan: ' + denials.map(d => d.label).join(', '), agent, { urgent: true });
-    if (denials.length) onEvent({ t: 'approve', v: denials });
+    if (pend.length && Date.now() - (viewing[agent] || 0) > 20000) webPush(agentName(agent), 'Needs your Haan: ' + pend.map(d => d.label).join(', '), agent, { urgent: true });
+    if (pend.length) onEvent({ t: 'approve', v: pend });
     if (!finalText.length && code !== 0) onEvent({ t: 'error', v: (errText || 'Claude Code stopped (code ' + code + ').').slice(-600) });
     onEvent({ t: 'done' });
     { const lim = !opts._authFail && limitHit(finalText.join('\n') + '\n' + errText); if (lim && !opts.guest) planResume(agent, message, opts, lim); } // v3.9 rev C: plan / session limit -> continue by itself when it opens
@@ -903,10 +904,15 @@ function newFail(agent, c, meta, reason, fix, task) {
   const f = { id, reason: String(reason).slice(0, 300), fix: String(fix || '').slice(0, 300), task: String(task || '').slice(0, 4000), time: meta.time || '', pre: !!meta.pre, label: meta.label || '', at: stamp(), status: 'new' };
   c.fails = (c.fails || []).slice(-40); c.fails.push(f); return f;
 }
+const PERM_RE = /permission|\bhaan\b|approv|not allowed|denied|needs? your (?:ok|go)|allow ?list/i; // v3.10 rev H
+function saveHaanLines(opts, text) { // "🙏 HAAN-NEEDED: <step>" -> Haan card (main work is kept; Haan continues only that step)
+  return String(text).replace(/^[ \t>*-]*(?:🙏\s*)?HAAN-NEEDED\s*:\s*(.+)$/gmi, (m, body) => { opts._haanNeed = body.trim(); return '🙏 Haan chahiye: ' + body.trim(); });
+}
 function saveRunFailLines(agent, task, opts, text) {
   return String(text).replace(/^[ \t>*-]*(?:🔴\s*)?RUN-FAILED\s*:\s*(.+)$/gmi, (m, body) => {
     if (opts.guest || opts.parallel || !validAgent(agent)) return m.replace(/RUN-FAILED/i, 'Run stopped');
     const [reason, ...rest] = body.split('|').map(x => x.trim()); if (!reason) return m;
+    if (PERM_RE.test(reason) && !/login|captcha/i.test(reason)) { opts._haanNeed = reason; return '🙏 Haan chahiye: ' + reason; } // v3.10 rev H: permission is not a failure
     const c = loadChat(agent), f = newFail(agent, c, opts.meta, reason, rest.join(' | '), task); saveChat(agent, c); opts._failed = f;
     if (!opts.meta || !opts.meta.scheduled) notify('🔴 ' + agentName(agent) + ' ruka', reason.slice(0, 110));
     return (f.pre ? '🔴 Pre-check failed [f:' : '🔴 Run failed [f:') + f.id + ']: ' + reason + (f.fix ? ' · Fix: ' + f.fix : '');
@@ -1683,6 +1689,7 @@ const server = http.createServer(async (req, res) => {
       if (b.action !== 'retry') return json(res, 400, { error: 'Unknown action' });
       if (running.has(b.agent)) return json(res, 409, { error: 'The bot is busy. Try again in a minute.' });
       f.status = 'rerun'; f.done = stamp(); saveChat(b.agent, c);
+      if (PERM_RE.test(f.reason) && !/login|captcha/i.test(f.reason)) { startRun(b.agent, 'Continue exactly where you stopped (keep the work already done, do not start over). Only do the step that was blocked: ' + f.reason + (f.fix ? ' (' + f.fix + ')' : ''), { tone: 'pro', allowOnce: [] }, () => {}, { label: '🔁 Ruka hua step (Kapil)' }); return json(res, 200, { ok: true }); } // v3.10 rev H
       startRun(b.agent, f.task, { tone: 'pro', allowOnce: [] }, () => {}, { scheduled: true, time: f.time, retry: 1, pre: f.pre, label: '🔁 Dobara chalao (Kapil)' + (f.time ? ' · ' + f.time + ' IST' : '') });
       return json(res, 200, { ok: true });
     }

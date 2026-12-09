@@ -13,7 +13,7 @@
 <meta name="theme-color" content="#16202f">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&family=Manrope:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap">
 <style>
-/* Toshi Bot Chat App v3.10 rev G (08-12-2026). Same look as the approved mock. */
+/* Toshi Bot Chat App v3.10 rev H (09-12-2026). Same look as the approved mock. */
 :root{
   --bg:#eef1f6; --surface:#ffffff; --surface-2:#f4f6fa; --line:#d9deea;
   --fg:#16202f; --muted:#5d6a80; --accent:#e58a1f; --accent-ink:#ffffff;
@@ -1026,13 +1026,13 @@ function msgActions(d, text, meta) {
 function addApproval(items) {
   if (GUEST) { const n = el('div', 'tool', '⏳ This needs Kapil\'s Haan. He will see it in his app.'); $('msgs').append(n); scroll(); return; }
   const box = el('div', 'ask'); box.append(el('b', null, 'Needs your OK'));
-  for (const it of items) { box.append(el('div', null, it.label)); box.append(el('code', null, it.input)); }
+  for (const it of items) { box.append(el('div', null, it.label)); if (it.input) box.append(el('code', null, it.input)); }
   const btns = el('div', 'btns');
-  const tools = items.map(i => i.tool);
+  const tools = items.map(i => i.tool).filter(Boolean); /* v3.10 rev H: 🙏 HAAN-NEEDED step has no tool name */
   const yes = el('button', 'btn pri', 'Haan, do it'); yes.onclick = () => { box.remove(); send('Haan, approved. Go ahead with exactly what you asked for.', { allowOnce: tools }); };
   const always = el('button', 'btn', 'Haan, always allow (all bots)'); always.onclick = () => { box.remove(); send('Haan, approved. Go ahead.', { allowOnce: tools, always: true }); };
   const no = el('button', 'btn', 'Nahi, skip'); no.onclick = () => { box.remove(); send('Nahi. Do not do that. Skip it and continue or stop.'); };
-  btns.append(yes, always, no); box.append(btns); $('msgs').append(box); scroll();
+  btns.append(yes); if (tools.length) btns.append(always); btns.append(no); box.append(btns); $('msgs').append(box); scroll();
 }
 async function send(text, opts = {}) {
   if (!text.trim()) return;
