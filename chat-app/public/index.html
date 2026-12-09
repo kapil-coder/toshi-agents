@@ -13,7 +13,7 @@
 <meta name="theme-color" content="#16202f">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&family=Manrope:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap">
 <style>
-/* Toshi Bot Chat App v3.10 rev H (09-12-2026). Same look as the approved mock. */
+/* Toshi Bot Chat App v3.10 rev I (10-12-2026). Same look as the approved mock. */
 :root{
   --bg:#eef1f6; --surface:#ffffff; --surface-2:#f4f6fa; --line:#d9deea;
   --fg:#16202f; --muted:#5d6a80; --accent:#e58a1f; --accent-ink:#ffffff;
@@ -570,6 +570,7 @@ label:has(> input[type=checkbox]:checked){color:var(--fg)}
         <div class="fld"><label for="dayAlert">Phone alert when bot runs today cross (0 = off)</label><input type="text" id="dayAlert" placeholder="60"></div>
         <div class="fld" style="align-content:end"><div class="btns"><button class="btn" id="dayAlertSave" type="button">Save alert</button><button class="btn pri" id="recAll" type="button">Apply recommended connectors to all bots</button></div></div>
       </div>
+      <div class="btns"><button class="btn" id="mcpRefresh" type="button">🔄 Connectors dobara padho (Mac)</button></div><div class="authc" id="mcpBox" hidden></div>
       <div class="note">Each bot loads only the connectors ticked for it (tap "Connectors" on a bot below). Recommended: WhatsApp bots = browser only; others = browser, Gmail, Google, Zoho, Apollo. Chats also start fresh automatically after 15 messages.</div>
       <div class="msg" id="saveMsg"></div>
       <h4 style="margin:10px 0 0">👥 Guests</h4>
@@ -594,7 +595,7 @@ label:has(> input[type=checkbox]:checked){color:var(--fg)}
           <li>Yeh line chalayein (copy kiya token private file mein chala jayega):<pre class="cb">mkdir -p ~/.toshi &amp;&amp; pbpaste &gt; ~/.toshi/claude-token &amp;&amp; chmod 600 ~/.toshi/claude-token &amp;&amp; echo OK</pre></li>
           <li>Yahan <b>🔍 Abhi check karo</b> → 🟢</li>
         </ol>
-        <div class="note">Token kabhi chat, WhatsApp, email ya kisi bot ko na bhejein. Token sirf Mac mini par rehta hai (iCloud / GitHub mein nahi). Token na chale to app normal login par chalega. Login khatam ho to: Terminal → <code>claude auth login</code>.</div>
+        <div class="note">Token sirf <b>backup</b> hai: normal login khatam ho to bots iske sahare chalte rahenge, par Gmail, Supabase, Drive jaise connectors tab nahi chalte. Isliye login khatam hone par Terminal → <code>claude auth login</code> zaroor karein. Token kabhi chat, WhatsApp, email ya kisi bot ko na bhejein; yeh sirf Mac mini par rehta hai.</div>
       </div>
       <h4 style="margin:10px 0 0">🔔 App notifications (this device)</h4>
       <div class="note">Grok-style: bot name + the reply's first lines; tap opens that bot. Private (Apple / browser encrypted push). iPhone: open Toshi Bot from the Home Screen icon first (Safari → Share → Add to Home Screen), then tap below. Each bot can be muted in My agents (🔔 / 🔕).</div>
@@ -1959,17 +1960,16 @@ if ('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('mess
 $('repSave').onclick = () => post('/api/settings', { action: 'report', on: $('repOn').checked, time: $('repTime').value.trim() }).then(() => { $('repMsg').textContent = 'Saved ✓'; }).catch(e => { $('repMsg').textContent = e.message; }); // v3.6
 $('repNow').onclick = () => post('/api/report', { kind: 'daily' }).then(r => { $('repMsg').textContent = 'Done ✓ ' + r.line + ' (see Mr. C)'; }).catch(e => { $('repMsg').textContent = e.message; });
 $('repWeek').onclick = () => post('/api/report', { kind: 'weekly' }).then(r => { $('repMsg').textContent = 'Done ✓ ' + r.line + ' (see Mr. C)'; }).catch(e => { $('repMsg').textContent = e.message; });
-function showAuth(v) { // v3.10 rev F
+function showAuth(v) { // v3.10 rev F, rev I: normal login = main (all connectors), long token = backup only
   const box = $('authBox'); box.replaceChildren(); const d8 = ms => ms ? new Date(ms).toLocaleString('en-GB', { timeZone: 'Asia/Kolkata', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }).replace(/\//g, '-').replace(',', '') + ' IST' : '—';
-  const st = v.state === 'bad' ? '🔴 Login khatam' : v.state === 'warn' ? (v.method === 'browser' ? '🟡 Browser login' : '🟡 Dhyaan dein') : '🟢 Theek hai';
+  const st = v.state === 'bad' ? '🔴 Login khatam: bots ruke' : v.loginBad ? '🟡 Login khatam: backup token par' : v.state === 'warn' ? '🟡 Dhyaan dein' : '🟢 Theek hai';
   const row = (k, val) => { const r = el('div', 'upt'); r.append(el('span', null, k), el('b', null, val)); box.append(r); };
   row('Status', st);
-  row('Tarika', v.method === 'token' ? 'Lamba token (setup-token)' : v.method === 'env' ? 'Token (Mac setting)' : 'Browser login (claude auth login): kuch samay baad khatam');
-  if (v.method === 'token') { row('Token lagaya', d8(v.setAt).slice(0, 10)); row('Andazan valid till', d8(v.till).slice(0, 10) + ' · ' + v.daysLeft + ' din baaki'); }
+  row('Login (claude auth login)', v.loginBad ? '🔴 khatam · ' + d8(v.lastErrAt) : '🟢 chal raha · sab connectors');
+  row('Backup token', v.backup ? (v.tokenBad ? '🔴 nahi chala' : '🟢 laga hai') + ' · till ' + d8(v.till).slice(0, 10) + ' · ' + v.daysLeft + ' din' : 'nahi lagaya');
   if (v.tokenFileBad) row('Token file', '⚠️ theek nahi: steps dobara karein');
-  row('Aakhri safal bot run', d8(v.lastOkAt));
-  if (v.state === 'bad') row('Aakhri login error', d8(v.lastErrAt) + (v.lastErr ? ' · ' + v.lastErr.slice(0, 80) : ''));
-  if (v.method === 'browser') box.append(el('div', 'note', '👉 Lamba token lagayein taaki bots bina rukawat chalein (📘 steps).'));
+  row('Aakhri safal bot run', d8(Math.max(v.lastOkAt || 0, v.tokenOkAt || 0)));
+  box.append(el('div', 'note', v.loginBad ? '👉 Mac mini Terminal: claude auth login. Backup token par Gmail, Supabase, Drive jaise connectors nahi chalte.' : 'Bots normal login par chalte hain (sab connectors). Login khatam ho to backup token se kaam chalta rahega (connectors ke bina) aur aapko 🟡 push aayega.'));
   if (v.stuck && v.stuck.length) {
     box.append(el('div', 'note', '⏸ Login ki wajah se ruke runs: ' + v.stuck.map(x => x.name + (x.time ? ' ' + x.time : '')).join(', ')));
     const b = el('div', 'btns'), go = el('button', 'btn pri', '🔁 Sab dobara chalao (' + v.stuck.length + ')'), no = el('button', 'btn', 'Chhodo'); go.type = no.type = 'button';
@@ -1978,6 +1978,13 @@ function showAuth(v) { // v3.10 rev F
     b.append(go, no); box.append(b);
   }
 }
+$('mcpRefresh').onclick = () => { const b = $('mcpRefresh'), box = $('mcpBox'); box.hidden = false; b.disabled = true; box.replaceChildren(el('div', 'note', 'Mac par connectors check ho rahe hain… (30-60 sec)'));
+  post('/api/claudeauth', { action: 'mcpList' }).then(r => { box.replaceChildren();
+    if (!r.rows.length) box.append(el('div', 'note', '⚠️ Koi connector nahi mila. ' + (r.error || '') + ' · Claude login check karein (🔑).'));
+    for (const x of r.rows) { const d = el('div', 'upt'); d.append(el('span', null, x.ok ? '🟢' : '🔴'), el('b', null, x.name), el('span', 'meta', x.status)); box.append(d); }
+    if (r.rows.length && !r.rows.some(x => /supabase/i.test(x.name))) box.append(el('div', 'note', 'Supabase is list mein nahi hai: claude.ai → Settings → Connectors mein Supabase connect karein, phir yahan dobara padho.'));
+    box.append(el('div', 'note', 'List update ho gayi. Har bot ke "Connectors" mein ab yeh dikhenge.'));
+  }).catch(e => { box.replaceChildren(el('div', 'note', e.message)); }).finally(() => { b.disabled = false; }); };
 $('authHelpB').onclick = () => { $('authHelp').hidden = !$('authHelp').hidden; };
 $('authChk').onclick = () => { const b = $('authChk'); b.disabled = true; $('authMsg').textContent = 'Check ho raha hai… (30-60 sec)';
   post('/api/claudeauth', { action: 'check' }).then(r => { $('authMsg').textContent = r.msg; if (r.view) showAuth(r.view); }).catch(e => { $('authMsg').textContent = e.message; }).finally(() => { b.disabled = false; }); };

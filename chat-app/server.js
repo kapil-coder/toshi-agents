@@ -9,7 +9,7 @@ const path = require('path');
 const os = require('os');
 const { spawn, execFile } = require('child_process');
 
-const VERSION = 'v3.10 rev H';
+const VERSION = 'v3.10 rev I';
 const PORT = Number(process.env.PORT || 3737);
 const HOST = process.env.HOST || '127.0.0.1'; // local only; use Tailscale later for MacBook/iPhone
 const PROJECT = path.resolve(__dirname, '..');
@@ -259,7 +259,8 @@ function runClaude(agent, message, opts, onEvent) {
     TOSHI_AUTOSEND: autoSendOn(agent) && !opts.guest ? '1' : '', TOSHI_ZOHO_DRAFTS: getSettings().zohoDrafts !== false ? '1' : '',
     // v1.9: bots cannot commit/push in the app repo (git hooks only for bot runs)
     GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'core.hooksPath', GIT_CONFIG_VALUE_0: path.join(PROJECT, 'chat-app', 'git-guard') };
-  { const tk = opts.noToken ? '' : readToken(); if (tk) env.CLAUDE_CODE_OAUTH_TOKEN = tk; opts._usedToken = !!tk; } // v3.10 rev F: long Claude token from ~/.toshi/claude-token
+  { const tk = opts.useToken ? readToken() : ''; if (tk) env.CLAUDE_CODE_OAUTH_TOKEN = tk; opts._usedToken = !!tk; } // v3.10 rev I: long token = BACKUP only (it does not load claude.ai connectors like Gmail / Supabase)
+  env.TOSHI_ALLOW_ONCE = opts.guest ? '' : (opts.allowOnce || []).filter(Boolean).join(' '); // v3.10 rev I: Haan for THIS run (guard: Supabase writes need it every time)
   if (!SHARED_BROWSER.has(agent)) {
     env.TOSHI_BROWSER_PROFILE = path.join(os.homedir(), '.toshi-agents', 'chrome-profiles', agent);
     env.TOSHI_BROWSER_OUTPUT = path.join(os.homedir(), '.toshi-agents', 'browser-output', agent);
@@ -309,13 +310,13 @@ function runClaude(agent, message, opts, onEvent) {
     }
     // v3.10 rev F: Claude login expired -> token failed: try once with the normal login; else a clear red card (no auto-retry), one red push a day
     const authErr = !child._stopped && isAuthErr(finalText, errText);
-    if (authErr && opts._usedToken && !opts.noToken) { runClaude(agent, message, { ...opts, noToken: true }, onEvent); return; }
+    if (authErr && !opts.useToken && !opts.parallel && readToken()) { authFailed(agent, message, opts, (finalText.join(' ') || errText).trim().split('\n')[0], true); runClaude(agent, message, { ...opts, useToken: true }, onEvent); return; } // v3.10 rev I: browser login expired -> run on the backup token
     if (authErr) {
       authFailed(agent, message, opts, (finalText.join(' ') || errText).trim().split('\n')[0]);
       const ca = loadChat(agent), fa = newFail(agent, ca, opts.meta, 'Claude login khatam (Mac mini par Claude ka login expire ho gaya). Bot ne kuch nahi kiya, data safe hai.', 'Mac mini Terminal: claude auth login → Authorize, phir 🔁 Dobara chalao. Pakka ilaaj: Settings → 🔑 Claude login (lamba token)', message); saveChat(agent, ca);
       opts._failed = fa; opts._authFail = true; denials = [];
       finalText = [(fa.pre ? '🔴 Pre-check failed [f:' : '🔴 Run failed [f:') + fa.id + ']: ' + fa.reason + ' · Fix: ' + fa.fix];
-    } else if (finalText.length) authOk();
+    } else if (finalText.length) authOk(opts._usedToken);
     const c = loadChat(agent);
     if (c.sessionId !== sessionId) c.sessionRuns = 0;
     c.sessionId = sessionId; c.sessionRuns = (c.sessionRuns || 0) + 1;
@@ -574,7 +575,7 @@ function buildSnapshot(day) { // numbers for one IST day (normally yesterday)
   if (raw.followups_due !== undefined) { v.followups = REPORT.pct(raw.followups_ontime || 0, raw.followups_due); notes.followups = (raw.followups_ontime || 0) + ' of ' + raw.followups_due + ' due'; }
   if (raw.quotes_total !== undefined) { v.quotes = REPORT.pct(raw.quotes_sameday || 0, raw.quotes_total); notes.quotes = (raw.quotes_sameday || 0) + ' of ' + raw.quotes_total + ' quotes'; }
   if (raw.feedback_open !== undefined) { v.feedback = REPORT.pct(raw.feedback_done || 0, (raw.feedback_done || 0) + raw.feedback_open); notes.feedback = raw.feedback_open + ' open'; }
-  { const av = authView(); v.login = av.state === 'bad' ? 0 : av.method === 'token' ? av.daysLeft : null; notes.login = av.state === 'bad' ? 'login error: claude auth login' : av.method === 'token' ? 'till ' + ddmmyyyy(new Date(av.till).toISOString().slice(0, 10)) : 'browser login: lamba token lagayein'; } // v3.10 rev F
+  { const av = authView(); v.login = av.state === 'bad' ? 0 : av.backup ? av.daysLeft : null; notes.login = av.state === 'bad' ? 'login error: claude auth login' : av.loginBad ? 'backup token par (connectors band): claude auth login' : av.backup ? 'backup token till ' + ddmmyyyy(new Date(av.till).toISOString().slice(0, 10)) : 'login OK, backup token nahi'; } // v3.10 rev F
   for (const t of REPORT.TILES) if (v[t.key] === undefined) v[t.key] = null;
   return { d: day, label: ddmmyyyy(day), made: stamp(), v, notes, raw, crmAt };
 }
@@ -934,47 +935,69 @@ const AUTH_FIRST = /^\s*(?:\W{0,3}\s*)?(?:Failed to authenticate|Invalid API key
 const AUTH_ERR = /Failed to authenticate|reached its time limit and cannot be renewed|OAuth token (?:has )?expired|Invalid API key|authentication_error|Not logged in|Please run \/login|API Error: 401/i;
 let authChecking = false;
 function readToken() { try { const t = fs.readFileSync(TOKEN_FILE, 'utf8').trim(); return /^[A-Za-z0-9._~+\/=-]{20,}$/.test(t) ? t : ''; } catch { return ''; } }
-function claudeEnv(noToken) { const e = { ...process.env }; const t = noToken ? '' : readToken(); if (t) e.CLAUDE_CODE_OAUTH_TOKEN = t; return e; }
+function claudeEnv(useToken) { const e = { ...process.env }; const t = useToken ? readToken() : ''; if (t) e.CLAUDE_CODE_OAUTH_TOKEN = t; return e; }
 function isAuthErr(finalText, errText) { const ft = finalText.join('\n'); return ft ? ft.length < 800 && AUTH_FIRST.test(ft) : AUTH_ERR.test(String(errText || '')); }
-function authOk() { const a = readJSON(AUTH_FILE, {}); if (Date.now() - (a.lastOkAt || 0) < 60e3 && !(a.lastErrAt > (a.lastOkAt || 0))) return; a.lastOkAt = Date.now(); writeJSON(AUTH_FILE, a); }
-function authFailed(agent, message, opts, line) {
-  const a = readJSON(AUTH_FILE, {}); a.lastErrAt = Date.now(); a.lastErr = String(line || '').slice(0, 200);
+// v3.10 rev I: lastOkAt / lastErrAt = the normal (browser) login, which loads all connectors; tokenOkAt / tokenErrAt = the backup token
+function authOk(viaToken) { const a = readJSON(AUTH_FILE, {}), k = viaToken ? 'tokenOkAt' : 'lastOkAt', e = viaToken ? 'tokenErrAt' : 'lastErrAt';
+  if (Date.now() - (a[k] || 0) < 60e3 && !(a[e] > (a[k] || 0))) return; a[k] = Date.now(); writeJSON(AUTH_FILE, a); }
+function authFailed(agent, message, opts, line, fallback) {
+  const a = readJSON(AUTH_FILE, {}), today = nowIST().date;
+  if (opts._usedToken) { a.tokenErrAt = Date.now(); a.tokenErr = String(line || '').slice(0, 200); } else { a.lastErrAt = Date.now(); a.lastErr = String(line || '').slice(0, 200); }
   const kind = opts.kind || 'chat', meta = opts.meta || {};
-  if (kind !== 'chat' && !meta.pre && !opts.guest) { a.stuck = (a.stuck || []).filter(x => !(x.agent === agent && x.text === message)).slice(-29); a.stuck.push({ agent, text: String(message).slice(0, 4000), time: meta.time || '', label: meta.label || '', at: stamp() }); }
-  const today = nowIST().date, push = a.pushDay !== today; if (push) a.pushDay = today; writeJSON(AUTH_FILE, a);
-  if (push) notify('🔴 Claude login khatam: bots ruk gaye', 'Mac mini Terminal: claude auth login, phir 🔁 Dobara chalao. Pakka ilaaj: Settings → 🔑 Claude login (lamba token).');
+  if (!fallback && kind !== 'chat' && !meta.pre && !opts.guest) { a.stuck = (a.stuck || []).filter(x => !(x.agent === agent && x.text === message)).slice(-29); a.stuck.push({ agent, text: String(message).slice(0, 4000), time: meta.time || '', label: meta.label || '', at: stamp() }); }
+  const key = fallback ? 'pushDayWarn' : 'pushDay', push = a[key] !== today; if (push) a[key] = today; writeJSON(AUTH_FILE, a);
+  if (!push) return;
+  if (fallback) notify('🟡 Claude login khatam: bots backup token par', 'Gmail, Supabase jaise connectors band hain. Mac mini Terminal: claude auth login (2 min).');
+  else notify('🔴 Claude login khatam: bots ruk gaye', 'Mac mini Terminal: claude auth login, phir 🔁 Dobara chalao. Settings → 🔑 Claude login.');
 }
 function authView() {
   const a = readJSON(AUTH_FILE, {}); let st = null; try { st = fs.statSync(TOKEN_FILE); } catch {}
   const tok = readToken(), setAt = tok && st ? Math.round(st.mtimeMs) : 0, till = setAt ? setAt + 365 * 864e5 : 0;
   const daysLeft = till ? Math.max(0, Math.floor((till - Date.now()) / 864e5)) : null;
-  const method = tok ? 'token' : process.env.CLAUDE_CODE_OAUTH_TOKEN ? 'env' : 'browser';
-  const bad = !!a.lastErrAt && a.lastErrAt > (a.lastOkAt || 0);
-  return { method, tokenFileBad: !!st && !tok, setAt, till, daysLeft, lastOkAt: a.lastOkAt || 0, lastErrAt: a.lastErrAt || 0, lastErr: a.lastErr || '', checking: authChecking,
-    state: bad ? 'bad' : (method === 'browser' || (st && !tok) || (daysLeft !== null && daysLeft <= 7)) ? 'warn' : 'ok',
+  const loginBad = !!a.lastErrAt && a.lastErrAt > (a.lastOkAt || 0), tokenBad = !!a.tokenErrAt && a.tokenErrAt > (a.tokenOkAt || 0);
+  const state = loginBad && (!tok || tokenBad) ? 'bad' : (loginBad || !tok || (st && !tok) || tokenBad || (daysLeft !== null && daysLeft <= 7)) ? 'warn' : 'ok';
+  return { method: 'browser', backup: !!tok, loginBad, tokenBad, tokenFileBad: !!st && !tok, setAt, till, daysLeft, lastOkAt: a.lastOkAt || 0, lastErrAt: a.lastErrAt || 0, lastErr: a.lastErr || '', tokenOkAt: a.tokenOkAt || 0, checking: authChecking, state,
     stuck: (a.stuck || []).map(x => ({ agent: x.agent, name: agentName(x.agent), time: x.time, at: x.at })) };
 }
-function authCheck() { // one tiny Claude call with the same login the bots use
+function authCheck() { // one tiny Claude call with the normal login; if that fails, with the backup token
   return new Promise(resolve => {
     if (authChecking) return resolve({ ok: false, msg: 'Check already running' }); authChecking = true;
-    const run = noToken => new Promise(r => { let out = '', err = ''; const ch = spawn('claude', ['-p', '--output-format', 'json', '--', 'Reply with just: OK'], { cwd: PROJECT, env: claudeEnv(noToken), stdio: ['ignore', 'pipe', 'pipe'] });
+    const run = useToken => new Promise(r => { let out = '', err = ''; const ch = spawn('claude', ['-p', '--output-format', 'json', '--', 'Reply with just: OK'], { cwd: PROJECT, env: claudeEnv(useToken), stdio: ['ignore', 'pipe', 'pipe'] });
       const t = setTimeout(() => { try { ch.kill(); } catch {} }, 120e3); ch.stdout.on('data', d => out += d); ch.stderr.on('data', d => err += d);
       ch.on('error', e => { clearTimeout(t); r({ ok: false, auth: false, msg: e.message }); });
       ch.on('close', code => { clearTimeout(t); let j = null; try { j = JSON.parse(out); } catch {} const txt = String((j && j.result) || '') + '\n' + err;
         r({ ok: code === 0 && j && !j.is_error && !AUTH_ERR.test(txt), auth: AUTH_ERR.test(txt), msg: txt.trim().split('\n')[0].slice(0, 200) }); }); });
     const tokenOn = !!readToken();
-    run(false).then(r => (!r.ok && tokenOn) ? run(true).then(r2 => ({ ...r2, tokenBad: true })) : r).then(r => {
+    run(false).then(r => (!r.ok && r.auth && tokenOn) ? run(true).then(r2 => ({ login: r, token: r2 })) : { login: r }).then(({ login, token }) => {
       authChecking = false; const a = readJSON(AUTH_FILE, {});
-      if (r.ok) a.lastOkAt = Date.now(); else if (r.auth) { a.lastErrAt = Date.now(); a.lastErr = r.msg; }
+      if (login.ok) a.lastOkAt = Date.now(); else if (login.auth) { a.lastErrAt = Date.now(); a.lastErr = login.msg; }
+      if (token) { if (token.ok) a.tokenOkAt = Date.now(); else if (token.auth) { a.tokenErrAt = Date.now(); a.tokenErr = token.msg; } }
       writeJSON(AUTH_FILE, a);
-      resolve({ ok: !!r.ok, tokenBad: !!r.tokenBad, msg: r.ok ? (r.tokenBad ? '🟡 Token nahi chala, par normal login chal raha hai. Naya token lagayein.' : '🟢 Claude login theek hai') : (r.auth ? '🔴 Login khatam: Mac mini Terminal par claude auth login karein' : '⚠️ Check nahi ho paya: ' + r.msg) });
+      const msg = login.ok ? '🟢 Claude login theek hai (sab connectors chalenge)'
+        : !login.auth ? '⚠️ Check nahi ho paya: ' + login.msg
+        : token && token.ok ? '🟡 Login khatam, bots backup token par chal rahe (Gmail, Supabase jaise connectors band). Terminal: claude auth login'
+        : '🔴 Login khatam: Mac mini Terminal par claude auth login karein';
+      resolve({ ok: !!login.ok, backupOk: !!(token && token.ok), msg });
     });
   });
+}
+// v3.10 rev I: which connectors Claude Code really has on this Mac (claude mcp list, normal login)
+function mcpList() {
+  return new Promise(resolve => execFile('claude', ['mcp', 'list'], { cwd: PROJECT, env: claudeEnv(false), timeout: 90e3, maxBuffer: 1 << 20 }, (e, out, er) => {
+    const rows = [];
+    for (const line of String(out || '').split('\n')) {
+      const m = /^(.+?):\s+(.*?)\s+-\s+(.*)$/.exec(line.trim()); if (!m || /^checking/i.test(m[1])) continue;
+      const id = 'mcp__' + m[1].trim().replace(/[^A-Za-z0-9_-]/g, '_');
+      rows.push({ id, name: m[1].trim(), ok: /✓|connected/i.test(m[3]) && !/fail|✗|need/i.test(m[3]), status: m[3].replace(/[✓✗⚠!]/g, '').trim().slice(0, 60) });
+    }
+    if (rows.length) { const s = getSettings(); const known = new Set(s.knownConnectors || []); rows.forEach(r => known.add(r.id)); s.knownConnectors = [...known].sort(); writeJSON(SETTINGS_FILE, s); }
+    resolve({ rows, error: rows.length ? '' : (String(er || (e && e.message) || 'No connectors found').trim().split('\n')[0].slice(0, 200)) });
+  }));
 }
 function authTick() { // hourly: token ends in 7 days / token file broken -> one yellow push a day
   const v = authView(), a = readJSON(AUTH_FILE, {}), today = nowIST().date; if (a.warnDay === today) return;
   let msg = '';
-  if (v.method === 'token' && v.daysLeft !== null && v.daysLeft <= 7) msg = '🟡 Claude token ' + v.daysLeft + ' din mein khatam hoga';
+  if (v.backup && v.daysLeft !== null && v.daysLeft <= 7) msg = '🟡 Claude token ' + v.daysLeft + ' din mein khatam hoga';
   else if (v.tokenFileBad) msg = '🟡 Claude token file theek nahi';
   if (!msg) return; a.warnDay = today; writeJSON(AUTH_FILE, a);
   notify(msg, 'Mac mini par naya token lagayein (3 min). Steps: Toshi Bot → Settings → 🔑 Claude login.');
@@ -1508,7 +1531,8 @@ const RECOMMENDED = /playwright|gmail|google|zoho|apollo|toshicrm/i;
 function recommendedOff(agent) {
   const known = getSettings().knownConnectors || [];
   const wa = /whatsapp|diwali/i.test(agent + ' ' + agentName(agent));
-  return known.filter(x => wa ? !/playwright/i.test(x) : !RECOMMENDED.test(x));
+  const crm = /crm|prabhu|mr-c|toshi-?bot|dev/i.test(agent + ' ' + agentName(agent)); // v3.10 rev I: CRM / developer bots keep Supabase
+  return known.filter(x => wa ? !/playwright/i.test(x) : !(RECOMMENDED.test(x) || (crm && /supabase/i.test(x))));
 }
 const connectorLabel = x => x.replace(/^mcp__/, '').replace(/^claude_ai_/, '').replace(/_/g, ' ');
 
@@ -1670,6 +1694,7 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'POST' && url.pathname === '/api/claudeauth') { // v3.10 rev F owner only: check login / run the schedules that stopped
       const b = await readBody(req);
       if (b.action === 'check') { const r = await authCheck(); return json(res, 200, { ...r, view: authView() }); }
+      if (b.action === 'mcpList') { const r = await mcpList(); return json(res, 200, { ...r, known: getSettings().knownConnectors || [] }); } // v3.10 rev I
       if (b.action === 'runStuck' || b.action === 'clearStuck') {
         const a = readJSON(AUTH_FILE, {}), keep = [], started = new Set();
         for (const x of a.stuck || []) {

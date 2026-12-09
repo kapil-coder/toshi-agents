@@ -475,13 +475,12 @@ const fails = []; const check = (ok, what) => { console.log((ok ? '  ✓ ' : '  
       const av = () => p.evaluate(() => fetch('/api/settings').then(r => r.json()).then(s => s.authView));
       fs.writeFileSync(tf, 'sk-ant-oat01-goodtokengoodtoken12345\n');
       await say('investor-desk', 'tokentest');
-      check((await txOf('investor-desk')).messages.slice(-1)[0].text === 'token seen yes', 'Claude login: long token file is used for bot runs');
-      let v = await av(); check(v.method === 'token' && v.daysLeft >= 364 && v.state === 'ok', 'Claude login card: token, ~365 din baaki, 🟢');
-      fs.writeFileSync(tf, 'sk-ant-oat01-expiredexpiredexpired123');
+      check((await txOf('investor-desk')).messages.slice(-1)[0].text === 'token seen no', 'Claude login: bots use the normal login (connectors), token only as backup');
+      let v = await av(); check(v.backup && v.daysLeft >= 364 && v.state === 'ok', 'Claude login card: backup token, ~365 din baaki, 🟢');
       await say('investor-desk', 'authfallback');
-      check((await txOf('investor-desk')).messages.slice(-1)[0].text === 'fallback ok', 'Expired token: run falls back to the normal login');
+      check((await txOf('investor-desk')).messages.slice(-1)[0].text === 'fallback ok' && (await av()).loginBad === true && (await av()).state === 'warn', 'Login expired: run continues on the backup token (🟡, not stopped)');
       fs.unlinkSync(tf);
-      await api('/api/schedules', { agent: 'investor-desk', times: '03:20', days: [], task: 'authtest' });
+      await api('/api/schedules', { agent: 'investor-desk', times: hhmm((istMin + 720) % 1440), days: [], task: 'authtest' }); /* far from now: never a late / due run during the test */
       await api('/api/schedules', { action: 'run', id: await schedIdOf('authtest') }); await p.waitForTimeout(2500);
       let ac = await txOf('investor-desk'); const lastBot = ac.messages.filter(m => m.who === 'bot').pop(), af = (ac.fails || []).pop();
       check(/^🔴 Run failed \[f:[a-z0-9]+\]: Claude login khatam/.test(lastBot.text) && /claude auth login/.test(lastBot.text) && af && af.status === 'new', 'Login expired: clear red card with the fix (not the raw error)');
@@ -495,6 +494,8 @@ const fails = []; const check = (ok, what) => { console.log((ok ? '  ✓ ' : '  
       const ck = await api('/api/claudeauth', { action: 'check' });
       check(ck.ok && /🟢/.test(ck.msg) && ck.view.state !== 'bad', '🔍 Abhi check karo: login OK turns the card green');
       await api('/api/claudeauth', { action: 'clearStuck' }); v = await av(); check(v.stuck.length === 0, 'Chhodo clears the stopped-runs list');
+      const ml = await api('/api/claudeauth', { action: 'mcpList' }); // v3.10 rev I
+      check(ml.rows.some(x => x.id === 'mcp__claude_ai_Supabase' && x.ok) && ml.rows.some(x => x.name === 'claude.ai Gmail' && !x.ok) && ml.known.includes('mcp__claude_ai_Supabase'), 'Connectors dobara padho: real Mac list (Supabase found, added to bot Connectors)');
       await p.evaluate(() => selectChat('mr-c')); await p.waitForTimeout(600); }
     // v3.10 app notifications: real encrypted Web Push to a local test receiver; title = bot name, body = real reply
     { const crypto = require('crypto'), http = require('http'), PUSH = require(path.join(ROOT, 'chat-app', 'push.js'));

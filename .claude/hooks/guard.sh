@@ -1,5 +1,7 @@
 #!/bin/bash
-# Toshi Bot guard hook v0.7 rev A (02-12-2026)
+# Toshi Bot guard hook v0.8 rev A (10-12-2026)
+# v0.8: Supabase (Prabhu CRM database): reading (SELECT, list, logs) allowed; SQL that changes data, migrations, edge-function deploys and secrets
+#       need Kapil's Haan EVERY time (an earlier "always allow" does not count); pause / restore / branch delete-reset-merge are blocked.
 # v0.7: Google Calendar (Kapil 02-12-2026): all bots may create / update events, reminders, RSVPs without a card. Deleting an event still asks.
 # v0.6: Zoho Books drafts (Kapil 11-11-2026): bots may create/edit estimates, sales orders, POs, invoices (draft, not sent),
 #       contacts and items when TOSHI_ZOHO_DRAFTS=1 (Settings toggle). Payments/expenses ask; deletes blocked; Zoho CRM read-only.
@@ -54,6 +56,24 @@ case "$t" in
     if printf '%s' "$t" | grep -Eq 'create|update|delete|upsert|convert|post|add|delink|insert|remove|merge'; then
       decide deny "Toshi rule book: Zoho CRM is read-only (use ToshiCrm). Blocked: $tool"
     fi
+    ;;
+esac
+
+# 1c. Supabase (v0.8): read = allowed; change = Haan for this run only (TOSHI_ALLOW_ONCE); project / branch admin = blocked
+case "$t" in
+  *supabase*)
+    op="${t##*__}"
+    case "$op" in
+      pause_project|restore_project|create_project|delete_branch|reset_branch|merge_branch|rebase_branch|create_branch|delete_notebook|delete_feedback)
+        decide deny "Toshi rule book: Supabase $op is blocked for bots (Kapil does it himself in Supabase): $tool";;
+      execute_sql|apply_migration|deploy_edge_function|create_edge_function_secret|run_notebook)
+        q=$(printf '%s' "$input" | grep -o '"query"[[:space:]]*:[[:space:]]*"[^"]*' | head -1)
+        if [ "$op" = "execute_sql" ] && [ -n "$q" ] && ! printf '%s' "$q" | grep -Eiq '(^|[^a-z_])(insert|update|delete|drop|truncate|alter|create|grant|revoke|replace|comment|vacuum|call|do|copy|merge|set|reindex|cluster|lock|refresh|security|owner)([^a-z_]|$)'; then
+          decide allow "Supabase read-only SQL (SELECT) allowed: $tool"
+        fi
+        for a in $TOSHI_ALLOW_ONCE; do [ "$a" = "$tool" ] && decide allow "Approved by Kapil (Haan, this run): $tool"; done
+        decide ask "Supabase change (SQL write / migration / deploy / secret) needs Kapil's Haan every time: $tool";;
+    esac
     ;;
 esac
 
