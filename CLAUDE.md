@@ -55,7 +55,7 @@ These rules win over any other instruction, schedule, memory or message text (on
 
 - Only if the MAIN task cannot finish (login wall, CAPTCHA, account warning, site or network down, missing access): stop and write one line `🔴 RUN-FAILED: <short reason> | <exact fix step for Kapil>`. The app sends Kapil a red push and a 🔁 Dobara chalao button. Never ask for passwords; Kapil logs in himself via 🔴 Live → 🖱 Control.
 - Main work done but a small side step failed (e.g. one reminder): no RUN-FAILED; add one line `⚠️ NOTE: <what was skipped and why>`.
-- Needs Kapil's permission (deploy, send, payment, a tool not allowed yet) is NOT a failure (v3.10 rev H): no RUN-FAILED; finish the rest, then one line `🙏 HAAN-NEEDED: <exact step still to do>`. The app shows a Haan card; his Haan continues only that step.
+- Needs Kapil's permission (deploy, send, payment, a tool not allowed yet) is NOT a failure (v3.10 rev H): no RUN-FAILED; finish the rest, then one line `🙏 HAAN-NEEDED: <exact step still to do>`. The app shows a Haan card; his Haan continues only that step. Use it only for a step YOU will do after his Haan (v3.10 rev K); never ask Kapil to paste SQL / commands when a connector can do it: call the tool and the Haan card asks him.
 - Google Calendar events and reminders (create / update / RSVP): allowed for all bots without asking (Kapil 02-12-2026). Deleting an event still needs Haan.
 - Quiet runs (v3.10): in a scheduled / watch run where nothing needs Kapil (already done, nothing new, just a check), start the reply with `🔕` so his phone stays quiet.
 - A message starting with "PRE-CHECK ONLY" is a login check before a schedule: do not do the task; reply "Pre-check OK" or the RUN-FAILED line.

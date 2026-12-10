@@ -13,7 +13,7 @@
 <meta name="theme-color" content="#16202f">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&family=Manrope:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap">
 <style>
-/* Toshi Bot Chat App v3.10 rev J (10-12-2026). Same look as the approved mock. */
+/* Toshi Bot Chat App v3.10 rev K (10-12-2026). Same look as the approved mock. */
 :root{
   --bg:#eef1f6; --surface:#ffffff; --surface-2:#f4f6fa; --line:#d9deea;
   --fg:#16202f; --muted:#5d6a80; --accent:#e58a1f; --accent-ink:#ffffff;
@@ -1037,7 +1037,7 @@ function addApproval(items) {
   const tools = items.map(i => i.tool).filter(Boolean); /* v3.10 rev H: 🙏 HAAN-NEEDED step has no tool name */
   const yes = el('button', 'btn pri', 'Haan, do it'); yes.onclick = () => { box.remove(); send('Haan, approved. Go ahead with exactly what you asked for.', { allowOnce: tools }); };
   const always = el('button', 'btn', 'Haan, always allow (all bots)'); always.onclick = () => { box.remove(); send('Haan, approved. Go ahead.', { allowOnce: tools, always: true }); };
-  const no = el('button', 'btn', 'Nahi, skip'); no.onclick = () => { box.remove(); send('Nahi. Do not do that. Skip it and continue or stop.'); };
+  const no = el('button', 'btn', 'Nahi, skip'); no.onclick = () => { if (!confirm('Pakka skip karein? Bot yeh kaam nahi karega.')) return; box.remove(); send('❌ Nahi (Haan card se): do not do that. Skip it and continue or stop.'); }; /* v3.10 rev K: no accidental skip */
   btns.append(yes); if (tools.length) btns.append(always); btns.append(no); box.append(btns); $('msgs').append(box); scroll();
 }
 async function send(text, opts = {}) {
@@ -1957,7 +1957,19 @@ $('pushOn').onclick = enablePush;
 $('pushTest').onclick = () => { $('pushMsg').textContent = 'Bhej raha hoon…'; post('/api/push/test', {}).then(r => { $('pushMsg').textContent = !r.devices ? 'Koi device chalu nahi hai. Pehle "Is device par chalu karo" dabayein (iPhone: Home Screen wale icon se).' : (r.results || []).map(x => x.device + ': ' + (/^20\d/.test(x.code) ? '✅ bheja (Apple / browser ne le liya)' : '❌ ' + x.code)).join(' · '); showPushDevices(); }).catch(e => { $('pushMsg').textContent = e.message; }); };
 async function showPushDevices() { try { const d = await (await fetch('/api/push/key')).json(); let box = $('pushDev'); if (!box) { box = el('div', 'note'); box.id = 'pushDev'; $('pushMsg').parentNode.after(box); }
   box.textContent = d.devices.length ? 'Chalu devices: ' + d.devices.map(x => x.device + ' (' + x.at + (x.last ? ', last: ' + (/^20\d/.test(x.last) ? 'OK ' : x.last + ' ') + x.lastAt : '') + ')').join(' · ') : 'Abhi koi device chalu nahi.' + (isIOS && !isStandaloneApp ? ' Aap Safari tab mein hain: Home Screen wale Toshi Bot icon se kholein.' : ''); } catch {} }
-if (!GUEST && 'serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {}); // keeps the device's notifications alive
+if (!GUEST && 'serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').then(() => pushHeal()).catch(() => {}); // keeps the device's notifications alive
+// v3.10 rev K: every time the app opens, a device that allowed notifications re-checks its subscription and tells the Mac
+// (Apple / browsers drop old subscriptions; the Mac then removes them and pushes stop without any sign)
+async function pushHeal() {
+  try {
+    if (GUEST || !('PushManager' in window) || !('Notification' in window) || Notification.permission !== 'granted') return;
+    const reg = await navigator.serviceWorker.ready, { key } = await (await fetch('/api/push/key')).json();
+    let sub = await reg.pushManager.getSubscription();
+    if (sub && sub.options && sub.options.applicationServerKey) { const a = new Uint8Array(sub.options.applicationServerKey), b = keyBytes(key); if (a.length !== b.length || a.some((x, i) => x !== b[i])) { await sub.unsubscribe(); sub = null; } }
+    if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyBytes(key) });
+    await post('/api/push/subscribe', { sub: sub.toJSON(), device: deviceName() }); window._pushHealed = true;
+  } catch (e) { window._pushHealErr = e.message; }
+}
 // tap on a notification -> open that bot
 function openFromNotice(url) { try { const a = new URL(url, location.origin).searchParams.get('agent'); if (a && (agents.some(x => x.id === a) || groups.some(g => g.id === a))) { selectChat(a); if (typeof openChatView === 'function' && isPhone()) openChatView(); } } catch {} }
 if ('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('message', e => { if (e.data && e.data.open) openFromNotice(e.data.open); });

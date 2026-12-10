@@ -467,6 +467,17 @@ const fails = []; const check = (ok, what) => { console.log((ok ? '  ✓ ' : '  
       await p.locator('#msgs .ask .btn.pri').last().click(); await p.waitForTimeout(1800);
       const pc2 = await p.evaluate(() => fetch('/api/chat?agent=linkedin-desk').then(r => r.json()));
       check(!pc2.pending.length && pc2.messages.some(m => m.who === 'me' && /^Haan, approved/.test(m.text)), 'Haan continues the stopped step');
+      // v3.10 rev K: 'Nahi, skip' asks first; a step only Kapil can do himself is not a Haan card
+      await p.evaluate(() => fetch('/api/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ agent: 'linkedin-desk', message: 'permfailtest' }) }).then(r => r.text()));
+      await p.evaluate(() => selectChat('mr-c')); await p.waitForTimeout(600); await p.evaluate(() => selectChat('linkedin-desk')); await p.waitForTimeout(1200);
+      p.once('dialog', d => d.dismiss()); await p.locator('#msgs .ask .btn', { hasText: 'Nahi, skip' }).last().click(); await p.waitForTimeout(500);
+      const kept = await p.locator('#msgs .ask').count();
+      p.once('dialog', d => d.accept()); await p.locator('#msgs .ask .btn', { hasText: 'Nahi, skip' }).last().click(); await p.waitForTimeout(1800);
+      const pc3 = await p.evaluate(() => fetch('/api/chat?agent=linkedin-desk').then(r => r.json()));
+      check(kept >= 1 && pc3.messages.some(m => m.who === 'me' && /^❌ Nahi \(Haan card se\)/.test(m.text)), "'Nahi, skip' asks 'Pakka?' first and is labelled as from the Haan card");
+      await p.evaluate(() => fetch('/api/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ agent: 'linkedin-desk', message: 'manualtest' }) }).then(r => r.text()));
+      const pc4 = await p.evaluate(() => fetch('/api/chat?agent=linkedin-desk').then(r => r.json()));
+      check(!pc4.pending.length && /👉 Aapka kaam: Supabase SQL Editor/.test(pc4.messages.filter(m => m.who === 'bot').pop().text), 'A step only Kapil can do himself shows as 👉 Aapka kaam, not a Haan card');
       await p.evaluate(() => selectChat('mr-c')); await p.waitForTimeout(600); }
     // v3.10 rev F: Claude login: long token used, expired token falls back, login error = red card + stuck run + 🔁, check button
     { const tdir = path.join(tmp, '.toshi'); fs.mkdirSync(tdir, { recursive: true }); const tf = path.join(tdir, 'claude-token');
