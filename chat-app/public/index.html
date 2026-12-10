@@ -13,7 +13,7 @@
 <meta name="theme-color" content="#16202f">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&family=Manrope:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap">
 <style>
-/* Toshi Bot Chat App v3.10 rev I (10-12-2026). Same look as the approved mock. */
+/* Toshi Bot Chat App v3.10 rev J (10-12-2026). Same look as the approved mock. */
 :root{
   --bg:#eef1f6; --surface:#ffffff; --surface-2:#f4f6fa; --line:#d9deea;
   --fg:#16202f; --muted:#5d6a80; --accent:#e58a1f; --accent-ink:#ffffff;
@@ -120,6 +120,7 @@ mark.fm.cur{outline:2px solid #e0a92e;background:rgba(245,195,59,.9)}
 .m .sreq{border-color:#e0a92e;background:rgba(224,169,46,.09)}
 .m .sgap{border-color:#6b4fb3;background:rgba(107,79,179,.08)}
 .m .sfail{border-color:#c9473f;background:rgba(201,71,63,.08)}
+.loginbar{position:fixed;left:50%;transform:translateX(-50%);top:8px;z-index:60;width:min(440px,calc(100% - 24px));background:var(--surface);color:var(--fg);border:2px solid var(--accent);border-radius:14px;padding:10px 12px;box-shadow:0 6px 24px rgba(0,0,0,.18);font-size:14px}.loginbar .row{display:flex;gap:6px;margin-top:6px}.loginbar input{flex:1;min-width:0}.loginbar ol{margin:4px 0;padding-left:18px}
 .authc{border:1px solid var(--line);border-radius:10px;padding:8px 10px;margin:6px 0}.authc .upt:first-child{border-top:0}.authc pre{white-space:pre-wrap;word-break:break-all;font-size:12px}
 .upt{display:flex;gap:8px;align-items:center;font-size:13px;padding:4px 0;border-top:1px solid var(--line)}.upt b{flex:1}
 .sbtns .okb{background:var(--accent);color:#fff;border-color:var(--accent);font-weight:600;padding:3px 12px}
@@ -363,6 +364,10 @@ label:has(> input[type=checkbox]:checked){color:var(--fg)}
   .composer .stop,.composer .parb{height:36px}
 }
 </style>
+<div class="loginbar" id="loginBar" hidden><b id="lgTitle">🔑 Claude login</b> <span class="meta" id="lgLeft"></span><div id="lgMsg"></div>
+  <ol id="lgSteps"><li>Live mein Claude ka page dikhega</li><li>Zaroorat ho to apne Claude account se login karein (🖱 Control se, aap khud)</li><li><b>Authorize</b> dabayein</li></ol>
+  <div class="row" id="lgCodeRow"><input type="text" id="lgCode" placeholder="Code (sirf agar page par dikhe)" autocapitalize="off" autocomplete="off"><button class="btn" id="lgCodeGo" type="button">Bhejo</button></div>
+  <div class="row"><button class="btn" id="lgStop" type="button">✕ Login rok do</button><button class="btn" id="lgHide" type="button" hidden>Theek hai</button></div></div>
 <script id="layoutPick">try { if (localStorage.getItem("layout") === "classic") document.getElementById("layout38").disabled = true; } catch {}</script>
 </head>
 <body>
@@ -1965,6 +1970,7 @@ function showAuth(v) { // v3.10 rev F, rev I: normal login = main (all connector
   const st = v.state === 'bad' ? '🔴 Login khatam: bots ruke' : v.loginBad ? '🟡 Login khatam: backup token par' : v.state === 'warn' ? '🟡 Dhyaan dein' : '🟢 Theek hai';
   const row = (k, val) => { const r = el('div', 'upt'); r.append(el('span', null, k), el('b', null, val)); box.append(r); };
   row('Status', st);
+  { const lb = el('button', 'btn' + (v.loginBad || v.state === 'bad' ? ' pri' : ''), '🔑 Login karo (phone se)'); lb.type = 'button'; lb.id = 'lgStart'; lb.onclick = startPhoneLogin; box.append(lb); } // v3.10 rev J
   row('Login (claude auth login)', v.loginBad ? '🔴 khatam · ' + d8(v.lastErrAt) : '🟢 chal raha · sab connectors');
   row('Backup token', v.backup ? (v.tokenBad ? '🔴 nahi chala' : '🟢 laga hai') + ' · till ' + d8(v.till).slice(0, 10) + ' · ' + v.daysLeft + ' din' : 'nahi lagaya');
   if (v.tokenFileBad) row('Token file', '⚠️ theek nahi: steps dobara karein');
@@ -1978,6 +1984,27 @@ function showAuth(v) { // v3.10 rev F, rev I: normal login = main (all connector
     b.append(go, no); box.append(b);
   }
 }
+// v3.10 rev J: phone login: Mac runs `claude auth login`, its page opens in Mr. C's Live browser, Kapil presses Authorize himself
+let lgTimer = null;
+function lgShow(v) {
+  $('loginBar').hidden = false; const done = v.status === 'done', fail = v.status === 'failed' || v.status === 'idle';
+  $('lgTitle').textContent = done ? '🟢 Claude login ho gaya' : fail ? '⚠️ Claude login' : '🔑 Claude login chal raha hai';
+  $('lgLeft').textContent = v.left && !done && !fail ? '⏳ ' + Math.floor(v.left / 60) + ':' + String(v.left % 60).padStart(2, '0') + ' baaki' : '';
+  $('lgMsg').textContent = v.msg || ''; $('lgSteps').hidden = done || fail; $('lgCodeRow').hidden = done || fail;
+  $('lgStop').hidden = done || fail; $('lgHide').hidden = !(done || fail);
+  if (done || fail) { clearInterval(lgTimer); lgTimer = null; loadSettings(); }
+}
+function lgPoll() { post('/api/claudeauth', { action: 'loginState' }).then(lgShow).catch(() => {}); }
+function startPhoneLogin() {
+  post('/api/claudeauth', { action: 'loginStart' }).then(v => {
+    $('auto').hidden = true; if (cur !== 'mr-c') selectChat('mr-c');
+    setTimeout(() => { openLive(); if (!liveCtl) $('liveCtl').click(); }, 700);
+    lgShow(v); clearInterval(lgTimer); lgTimer = setInterval(lgPoll, 2000);
+  }).catch(e => alertBox(e.message));
+}
+$('lgStop').onclick = () => post('/api/claudeauth', { action: 'loginStop' }).then(lgShow);
+$('lgHide').onclick = () => { $('loginBar').hidden = true; };
+$('lgCodeGo').onclick = () => { const c = $('lgCode').value.trim(); if (!c) return; $('lgCode').value = ''; post('/api/claudeauth', { action: 'loginCode', code: c }).then(lgShow).catch(e => { $('lgMsg').textContent = e.message; }); };
 $('mcpRefresh').onclick = () => { const b = $('mcpRefresh'), box = $('mcpBox'); box.hidden = false; b.disabled = true; box.replaceChildren(el('div', 'note', 'Mac par connectors check ho rahe hain… (30-60 sec)'));
   post('/api/claudeauth', { action: 'mcpList' }).then(r => { box.replaceChildren();
     if (!r.rows.length) box.append(el('div', 'note', '⚠️ Koi connector nahi mila. ' + (r.error || '') + ' · Claude login check karein (🔑).'));

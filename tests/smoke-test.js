@@ -488,7 +488,7 @@ const fails = []; const check = (ok, what) => { console.log((ok ? '  ✓ ' : '  
       { const after = ac.messages.slice(ac.messages.findIndex(m => m.who === 'me' && /authtest/.test(m.text))); check(!after.some(m => /Auto-retry/.test(m.text)) && !after.some(m => /Claude limit lagi/.test(m.text)), 'Login error: no auto-retry, not treated as a usage limit'); }
       v = await av(); check(v.state === 'bad' && v.method === 'browser' && v.stuck.length === 1 && v.stuck[0].agent === 'investor-desk', 'Claude login card: 🔴, stopped schedule listed');
       await p.evaluate(() => loadSettings()); await p.waitForTimeout(800);
-      check(/Login khatam/.test(await p.textContent('#authBox')) && (await p.locator('#authBox .btn.pri').count()) === 1, 'Settings shows 🔑 Claude login 🔴 + 🔁 Sab dobara chalao');
+      check(/Login khatam/.test(await p.textContent('#authBox')) && (await p.locator('#authBox .btn.pri', { hasText: 'Sab dobara chalao' }).count()) === 1 && (await p.locator('#authBox #lgStart').count()) === 1, 'Settings shows 🔑 Claude login 🔴 + 🔑 Login karo (phone se) + 🔁 Sab dobara chalao');
       const rs = await api('/api/claudeauth', { action: 'runStuck' }); await p.waitForTimeout(2500);
       check(rs.started === 1 && (await txOf('investor-desk')).messages.some(m => m.who === 'me' && /Login ke baad dobara/.test(m.text)), '🔁 Sab dobara chalao re-runs the stopped schedule');
       const ck = await api('/api/claudeauth', { action: 'check' });
@@ -496,6 +496,19 @@ const fails = []; const check = (ok, what) => { console.log((ok ? '  ✓ ' : '  
       await api('/api/claudeauth', { action: 'clearStuck' }); v = await av(); check(v.stuck.length === 0, 'Chhodo clears the stopped-runs list');
       const ml = await api('/api/claudeauth', { action: 'mcpList' }); // v3.10 rev I
       check(ml.rows.some(x => x.id === 'mcp__claude_ai_Supabase' && x.ok) && ml.rows.some(x => x.name === 'claude.ai Gmail' && !x.ok) && ml.known.includes('mcp__claude_ai_Supabase'), 'Connectors dobara padho: real Mac list (Supabase found, added to bot Connectors)');
+      { // v3.10 rev J: phone login: Mac runs claude auth login, link opens in Mr. C's Live browser; code box only goes to the Mac login
+        await p.evaluate(() => { document.getElementById('auto').hidden = false; startPhoneLogin(); }); await p.waitForTimeout(2500);
+        const ui = await p.evaluate(() => [!document.getElementById('loginBar').hidden, cur, document.getElementById('auto').hidden, !document.getElementById('livePanel').hidden, document.getElementById('lgTitle').textContent]);
+        let ls = await api('/api/claudeauth', { action: 'loginState' });
+        check(ui[0] && ui[1] === 'mr-c' && ui[2] && ui[3] && ls.status === 'waiting', '🔑 Login karo (phone se): login starts on the Mac, Mr. C Live opens with the steps');
+        const bad = await p.evaluate(() => fetch('/api/claudeauth', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'loginCode', code: 'x y' }) }).then(r => r.status));
+        await api('/api/claudeauth', { action: 'loginCode', code: 'goodcode' }); await p.waitForTimeout(3000);
+        ls = await api('/api/claudeauth', { action: 'loginState' });
+        const bar = await p.evaluate(() => document.getElementById('lgTitle').textContent);
+        check(bad === 400 && ls.status === 'done' && ls.view.loginBad === false && /🟢/.test(bar), 'Phone login: Authorize/code finishes the login, card turns 🟢');
+        await api('/api/claudeauth', { action: 'loginStart' }); const st = await api('/api/claudeauth', { action: 'loginStop' });
+        check(st.status === 'idle', 'Login rok do stops the login');
+        await p.evaluate(() => { document.getElementById('loginBar').hidden = true; if (liveCtl) document.getElementById('liveCtl').click(); closeLive(); }); }
       await p.evaluate(() => selectChat('mr-c')); await p.waitForTimeout(600); }
     // v3.10 app notifications: real encrypted Web Push to a local test receiver; title = bot name, body = real reply
     { const crypto = require('crypto'), http = require('http'), PUSH = require(path.join(ROOT, 'chat-app', 'push.js'));

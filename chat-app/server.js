@@ -9,7 +9,7 @@ const path = require('path');
 const os = require('os');
 const { spawn, execFile } = require('child_process');
 
-const VERSION = 'v3.10 rev I';
+const VERSION = 'v3.10 rev J';
 const PORT = Number(process.env.PORT || 3737);
 const HOST = process.env.HOST || '127.0.0.1'; // local only; use Tailscale later for MacBook/iPhone
 const PROJECT = path.resolve(__dirname, '..');
@@ -981,6 +981,41 @@ function authCheck() { // one tiny Claude call with the normal login; if that fa
     });
   });
 }
+// v3.10 rev J: log in from the phone. The app runs `claude auth login` on the Mac and opens its link in Mr. C's hidden Chrome;
+// Kapil presses Authorize himself in 🔴 Live → 🖱 Control. No password / code goes through chat or a bot. Ends by itself after 5 min.
+const LOGIN_MS = Number(process.env.TOSHI_LOGIN_MS) || 5 * 60e3, LOGIN_AGENT = 'mr-c';
+const login = { proc: null, status: 'idle', msg: '', url: '', at: 0 };
+function loginView() { return { status: login.status, msg: login.msg, codeAsked: !!login.codeAsked, left: login.proc ? Math.max(0, Math.round((login.at + LOGIN_MS - Date.now()) / 1000)) : 0, agent: LOGIN_AGENT }; }
+function loginStart() {
+  if (login.proc) return loginView();
+  Object.assign(login, { status: 'starting', msg: 'Login shuru ho raha hai…', url: '', at: Date.now(), codeAsked: false });
+  let out = '';
+  const ch = spawn('claude', ['auth', 'login'], { cwd: PROJECT, env: { ...claudeEnv(false), BROWSER: 'true' }, stdio: ['pipe', 'pipe', 'pipe'] }); login.proc = ch;
+  const timer = setTimeout(() => { if (login.proc === ch) { login.msg = '5 min mein Authorize nahi hua. Login band kar diya.'; login.status = 'failed'; try { ch.kill(); } catch {} } }, LOGIN_MS);
+  const onData = d => {
+    out = (out + d).slice(-20000);
+    const m = !login.url && /https:\/\/[^\s"'<>]*(?:claude\.(?:ai|com)|anthropic\.com)[^\s"'<>]*/.exec(out);
+    if (m) {
+      login.url = m[0]; login.status = 'waiting'; login.msg = 'Live mein Claude ka page khul raha hai. Authorize dabayein.';
+      controlBrowser(LOGIN_AGENT, { type: 'start' }, () => controlBrowser(LOGIN_AGENT, { type: 'nav', url: login.url }, err => { if (err && login.proc === ch) login.msg = '⚠️ Live browser mein page nahi khula: ' + err.message; }));
+    }
+    if (/paste|code/i.test(String(d)) && login.status === 'waiting') login.codeAsked = true;
+  };
+  ch.stdout.on('data', onData); ch.stderr.on('data', onData);
+  ch.on('error', e => { clearTimeout(timer); login.proc = null; login.status = 'failed'; login.msg = 'Login shuru nahi hua: ' + e.message; });
+  ch.on('close', code => {
+    clearTimeout(timer); if (login.proc !== ch) return; login.proc = null;
+    if (code === 0) { login.status = 'done'; login.msg = '🟢 Login ho gaya'; const a = readJSON(AUTH_FILE, {}); a.lastOkAt = Date.now(); writeJSON(AUTH_FILE, a); notify('🟢 Claude login ho gaya', 'Bots normal login par wapas, sab connectors chalenge.', { push: true }); }
+    else if (login.status !== 'failed') { login.status = 'failed'; login.msg = 'Login nahi hua: ' + (out.trim().split('\n').filter(Boolean).pop() || 'code ' + code).slice(0, 200).replace(/https:\/\/\S+/g, '[link]'); }
+  });
+  return loginView();
+}
+function loginCode(code) { // only when the Claude page shows a code: goes straight to the Mac's login, never stored or logged
+  if (!login.proc) return false; const c = String(code || '').trim(); if (!/^[A-Za-z0-9#_.\-]{4,400}$/.test(c)) return false;
+  try { login.proc.stdin.write(c + '\n'); login.msg = 'Code bhej diya, check ho raha hai…'; return true; } catch { return false; }
+}
+function loginStop() { if (login.proc) { const ch = login.proc; login.proc = null; try { ch.kill(); } catch {} } login.status = 'idle'; login.msg = 'Login rok diya.'; return loginView(); }
+
 // v3.10 rev I: which connectors Claude Code really has on this Mac (claude mcp list, normal login)
 function mcpList() {
   return new Promise(resolve => execFile('claude', ['mcp', 'list'], { cwd: PROJECT, env: claudeEnv(false), timeout: 90e3, maxBuffer: 1 << 20 }, (e, out, er) => {
@@ -1694,6 +1729,10 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'POST' && url.pathname === '/api/claudeauth') { // v3.10 rev F owner only: check login / run the schedules that stopped
       const b = await readBody(req);
       if (b.action === 'check') { const r = await authCheck(); return json(res, 200, { ...r, view: authView() }); }
+      if (b.action === 'loginStart') return json(res, 200, loginStart()); // v3.10 rev J
+      if (b.action === 'loginStop') return json(res, 200, loginStop());
+      if (b.action === 'loginState') return json(res, 200, { ...loginView(), view: authView() });
+      if (b.action === 'loginCode') return loginCode(b.code) ? json(res, 200, loginView()) : json(res, 400, { error: 'Code nahi gaya (login chalu nahi, ya code galat format).' });
       if (b.action === 'mcpList') { const r = await mcpList(); return json(res, 200, { ...r, known: getSettings().knownConnectors || [] }); } // v3.10 rev I
       if (b.action === 'runStuck' || b.action === 'clearStuck') {
         const a = readJSON(AUTH_FILE, {}), keep = [], started = new Set();
