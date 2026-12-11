@@ -235,6 +235,15 @@ const fails = []; const check = (ok, what) => { console.log((ok ? '  ✓ ' : '  
       const kc4 = await p.evaluate(() => fetch('/api/chat?agent=linkedin-desk').then(r => r.json()));
       check(dup && (await gp.inputValue('#inp')) === 'owner note again' && kc4.messages.length === kc3.messages.length, "Double-work check: a similar command Kapil sent asks first; '✕ Ruko' keeps the text, nothing sent");
       await gp.fill('#inp', ''); }
+    // v3.10 rev N: on a shared bot Kapil's message is marked as Kapil's (the bot must not take him for the guest)
+    { const lastBot = () => p.evaluate(() => fetch('/api/chat?agent=linkedin-desk').then(r => r.json()).then(d => d.messages.filter(m => m.who === 'bot').pop().text));
+      await gp.evaluate(() => fetch('/api/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ agent: 'linkedin-desk', message: 'whoistest g' }) }).then(r => r.text()));
+      const g1 = await lastBot();
+      await p.evaluate(() => fetch('/api/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ agent: 'linkedin-desk', message: 'whoistest k' }) }).then(r => r.text()));
+      const k1 = await lastBot();
+      await p.evaluate(() => fetch('/api/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ agent: 'mr-c', message: 'whoistest m' }) }).then(r => r.text()));
+      const m1 = await p.evaluate(() => fetch('/api/chat?agent=mr-c').then(r => r.json()).then(d => d.messages.filter(m => m.who === 'bot').pop().text));
+      check(g1 === 'who guest' && k1 === 'who kapil' && m1 === 'who nobody', 'Shared bot: guest message marked GUEST, Kapil\'s marked KAPIL (owner); bots without guests unchanged'); }
     // v2.9 rev E: the guest sees live progress of a task Kapil started
     p.evaluate(() => fetch('/api/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ agent: 'linkedin-desk', message: 'slowprogress' }) }).then(r => r.text()));
     await gp.waitForTimeout(5500);
