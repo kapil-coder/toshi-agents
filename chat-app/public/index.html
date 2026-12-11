@@ -13,7 +13,7 @@
 <meta name="theme-color" content="#16202f">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&family=Manrope:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap">
 <style>
-/* Toshi Bot Chat App v3.10 rev K (10-12-2026). Same look as the approved mock. */
+/* Toshi Bot Chat App v3.10 rev L (11-12-2026). Same look as the approved mock. */
 :root{
   --bg:#eef1f6; --surface:#ffffff; --surface-2:#f4f6fa; --line:#d9deea;
   --fg:#16202f; --muted:#5d6a80; --accent:#e58a1f; --accent-ink:#ffffff;
@@ -884,6 +884,7 @@ async function loadChat(pre) {
   reqCache = Object.fromEntries((d.requests || []).map(r => [r.id, r]));
   gaCache = Object.fromEntries((d.approvals || []).map(r => [r.id, r])); // v3.4
   failCache = Object.fromEntries((d.fails || []).map(r => [r.id, r])); // v3.7
+  auCache = Object.fromEntries((d.agentUpds || []).map(r => [r.id, r])); // v3.10 rev L
   shown = { agent: cur, liveSig: liveSig(d), count: d.messages.length, pending: (d.pending || []).length, busy: !!d.busy, q: qSig(d) };
   showQueue(d.queue, (d.pending || []).length);
   fetch('/api/seen', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ agent: cur }) }).catch(() => {});
@@ -928,6 +929,8 @@ function addMsg(who, text, at, meta = {}) {
   if (gaIds.length) text = text.replace(/ \[ga:[a-z0-9]+\]/g, '');
   const failIds = who === 'bot' ? [...String(text).matchAll(/🔴 (?:Run|Pre-check) failed \[f:([a-z0-9]+)\]/g)].map(m => m[1]) : []; // v3.7
   if (failIds.length) text = text.replace(/ \[f:[a-z0-9]+\]/g, '');
+  const auIds = who === 'bot' ? [...String(text).matchAll(/🤖 Agent update \[au:([a-z0-9]+)\]/g)].map(m => m[1]) : []; // v3.10 rev L
+  if (auIds.length) text = text.replace(/ \[au:[a-z0-9]+\]/g, '');
   const schedIds = who === 'bot' ? [...String(text).matchAll(/(?:⏰ Schedule saved|⏭ Skipped) \[s:([a-z0-9]+)\]/g)].map(m => m[1]) : [];
   const skipped = /^⏭ Skipped \[s:/.test(text); // v3.5
   if (schedIds.length) { text = text.replace(/ \[s:[a-z0-9]+\]/g, ''); }
@@ -956,6 +959,7 @@ function addMsg(who, text, at, meta = {}) {
   for (const id of reqIds) d.append(submitCard(id)); // v2.9
   for (const id of gaIds) d.append(gaCard(id)); // v3.4
   for (const id of failIds) d.append(failCard(id)); // v3.7
+  for (const id of auIds) d.append(auCard(id)); // v3.10 rev L
   for (const id of schedIds) { const c = el('div', 'scard'); c.append(el('b', null, skipped ? '⏭ Missed while offline · tap ▶ Run now if still needed' : '⏰ Schedule saved')); schedButtons(id, c, true); d.append(c); } // v2.7
   if (who === 'bot') { const fc = fileChips(text); if (fc) d.append(fc); } // v3.3 📄 Kholo
   if (who === 'bot' && Array.isArray(meta.steps) && meta.steps.length) { const det = el('details', 'stepsdone'); det.append(el('summary', null, '✓ ' + meta.steps.length + ' steps' + (meta.dur ? ' · ' + durTxt(meta.dur) : ''))); meta.steps.forEach(x => det.append(el('div', null, x))); d.append(det); } // v3.9
@@ -1521,6 +1525,21 @@ function submitCard(id) {
     }
   }
   return c;
+}
+// ---------- v3.10 rev L: agent file update card (the APP writes the file on Kapil's Haan) ----------
+let auCache = {};
+function auCard(id) {
+  const c = el('div', 'scard sreq'); const r = auCache[id];
+  if (!r) { c.append(el('span', 'note', 'Agent file update')); return c; }
+  const st = r.status === 'applied' ? ' · ✅ lagaya ' + (r.done || '') + (r.old ? ' · purani: ' + r.old : '') : r.status === 'skipped' ? ' · ✕ nahi lagaya ' + (r.done || '') : '';
+  c.append(el('b', null, '🤖 ' + r.name + ': agent file update'), el('div', 'note', r.summary), el('div', 'note', 'Draft: ' + r.draft + ' · ' + r.oldKB + ' KB → ' + r.newKB + ' KB · ' + r.at + st));
+  const row = el('div', 'sbtns'); const see = el('button', null, '📄 Draft dekho'); see.type = 'button'; see.onclick = () => openViewer(r.draft); row.append(see);
+  if (r.status === 'waiting' && !GUEST) {
+    const ok = el('button', 'okb', '✅ Haan, lagao'); const no = el('button', 'del', '✕ Nahi'); ok.type = no.type = 'button';
+    const act = a => post('/api/agentupd', { agent: cur, id, action: a }).then(x => { r.status = a === 'apply' ? 'applied' : 'skipped'; r.done = 'now'; r.old = (x && x.old) || ''; c.replaceWith(auCard(id)); if (a === 'apply') setTimeout(() => loadChat().catch(() => {}), 800); }).catch(e => row.append(el('span', 'note', ' ' + e.message)));
+    ok.onclick = () => act('apply'); no.onclick = () => { if (confirm('Pakka? Agent file nahi badlegi.')) act('skip'); }; row.append(ok, no);
+  } else if (r.status === 'waiting') row.append(el('span', 'note', ' ⏳ Kapil ka Haan baaki'));
+  c.append(row); return c;
 }
 // ---------- v3.7 failed run card (🔁 Dobara chalao / chhodo) ----------
 let failCache = {};

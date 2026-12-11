@@ -9,6 +9,7 @@ execSync(`cp -a "${ROOT}/." "${tmp}/"`); fs.rmSync(path.join(tmp, '.git'), { rec
 // v1.9 rev B: on the Mac, icloud/ is a LINK to the real iCloud data. Never let the test touch it.
 try { if (fs.lstatSync(path.join(tmp, 'icloud')).isSymbolicLink()) fs.unlinkSync(path.join(tmp, 'icloud')); else fs.rmSync(path.join(tmp, 'icloud'), { recursive: true, force: true }); } catch {}
 fs.mkdirSync(path.join(tmp, 'icloud'), { recursive: true });
+fs.writeFileSync(path.join(tmp, '.claude', 'agents', 'en-50129.md'), '---\nname: en-50129\ndescription: EN 50129 papers\nmodel: inherit\n---\nOLD instructions v1\n'); // v3.10 rev L
 fs.writeFileSync(path.join(tmp, '.claude', 'agents', 'suzuki-bot.md'), '---\nname: suzuki-bot\ndescription:\nmodel: inherit\n---\nYou are **Suzuki Bot** for plant quotes.\n'); // v3.8 rev L: broken agent file
 if (!fs.realpathSync(path.join(tmp, 'icloud')).startsWith(fs.realpathSync(tmp))) { console.error('STOP: test data folder is not private. Not running.'); process.exit(2); }
 // two disabled-by-time schedules for one bot (times far from now never fire: the test runs < 2 min) -> one compact panel line
@@ -479,6 +480,28 @@ const fails = []; const check = (ok, what) => { console.log((ok ? '  ✓ ' : '  
       const pc4 = await p.evaluate(() => fetch('/api/chat?agent=linkedin-desk').then(r => r.json()));
       check(!pc4.pending.length && /👉 Aapka kaam: Supabase SQL Editor/.test(pc4.messages.filter(m => m.who === 'bot').pop().text), 'A step only Kapil can do himself shows as 👉 Aapka kaam, not a Haan card');
       await p.evaluate(() => selectChat('mr-c')); await p.waitForTimeout(600); }
+    // v3.10 rev L: agent file update: bot writes a draft + AGENT-UPDATE line, Kapil's Haan makes the APP write the file (old kept in _superseded)
+    { const dr = path.join(tmp, 'icloud', 'shared', 'work', 'en-50129.agent-DRAFT.md'), af = path.join(tmp, '.claude', 'agents', 'en-50129.md');
+      const NEW = '---\nname: en-50129\ndescription: EN 50129 papers (rulebook v2.0)\nmodel: inherit\n---\nNEW instructions: read the rulebook v2.0 first.\n';
+      fs.writeFileSync(dr, NEW);
+      const sayA = m => p.evaluate(m => fetch('/api/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ agent: 'mr-c', message: m }) }).then(r => r.text()), m);
+      const chatA = () => p.evaluate(() => fetch('/api/chat?agent=mr-c').then(r => r.json()));
+      const postA = b => p.evaluate(b => fetch('/api/agentupd', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b) }).then(async r => ({ s: r.status, j: await r.json() })), b);
+      await sayA('agentupdtest'); let d = await chatA(); let u = (d.agentUpds || []).slice(-1)[0];
+      check(u && u.status === 'waiting' && u.target === 'en-50129' && !u.hash && /🤖 Agent update \[au:/.test(d.messages.filter(m => m.who === 'bot').pop().text), 'Agent update: AGENT-UPDATE line becomes a waiting Haan card (agent file not touched yet)');
+      check(fs.readFileSync(af, 'utf8').includes('OLD instructions'), 'Agent update: nothing changes before Kapil\'s Haan');
+      await p.evaluate(() => loadChat()); await p.waitForTimeout(400);
+      check(await p.evaluate(() => [...document.querySelectorAll('#msgs .scard button')].some(b => b.textContent === '✅ Haan, lagao')), "Agent update card shows '✅ Haan, lagao' and '📄 Draft dekho'");
+      let r = await postA({ agent: 'mr-c', id: u.id, action: 'apply' });
+      const sup = path.join(tmp, 'icloud', 'en-50129', '_superseded'); const olds = fs.existsSync(sup) ? fs.readdirSync(sup) : [];
+      check(r.s === 200 && fs.readFileSync(af, 'utf8') === NEW && olds.length === 1 && fs.readFileSync(path.join(sup, olds[0]), 'utf8').includes('OLD instructions'), 'Agent update: Haan = app writes the new agent file, old one kept in icloud/<bot>/_superseded');
+      r = await postA({ agent: 'mr-c', id: u.id, action: 'apply' }); check(r.s === 409, 'Agent update: the same card cannot be applied twice');
+      await sayA('agentupdtest'); d = await chatA(); u = d.agentUpds.slice(-1)[0];
+      fs.writeFileSync(dr, NEW + 'changed after the card\n');
+      r = await postA({ agent: 'mr-c', id: u.id, action: 'apply' }); check(r.s === 409 && fs.readFileSync(af, 'utf8') === NEW, 'Agent update: a draft changed after the Haan card is refused');
+      await sayA('agentupdbad'); d = await chatA();
+      check(/⚠️ Agent update ruka: linkedin-desk built-in/.test(d.messages.filter(m => m.who === 'bot').pop().text) && d.agentUpds.length === 2, 'Agent update: built-in bots cannot be changed this way');
+    }
     // v3.10 rev F: Claude login: long token used, expired token falls back, login error = red card + stuck run + 🔁, check button
     { const tdir = path.join(tmp, '.toshi'); fs.mkdirSync(tdir, { recursive: true }); const tf = path.join(tdir, 'claude-token');
       const say = (a, m) => p.evaluate(([a, m]) => fetch('/api/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ agent: a, message: m }) }).then(r => r.text()), [a, m]);

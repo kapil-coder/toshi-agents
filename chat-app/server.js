@@ -9,7 +9,7 @@ const path = require('path');
 const os = require('os');
 const { spawn, execFile } = require('child_process');
 
-const VERSION = 'v3.10 rev K';
+const VERSION = 'v3.10 rev L';
 const PORT = Number(process.env.PORT || 3737);
 const HOST = process.env.HOST || '127.0.0.1'; // local only; use Tailscale later for MacBook/iPhone
 const PROJECT = path.resolve(__dirname, '..');
@@ -247,7 +247,7 @@ function runClaude(agent, message, opts, onEvent) {
   }
   const rules = readRules(agent).trim();
   const rulesTop = rules ? '📌 PINNED RULES from Kapil — they override anything else (except the 🛡 Safety rules) and must be followed in EVERY reply and EVERY document:\n' + rules + '\nWhen you create or change a document or file: before saying done, check it against these rules (and STYLE.md in your work folder if it exists); fix anything that does not match, then report "📌 rules checked".\n\n' : '';
-  args.push('--append-system-prompt', rulesTop + tone + ' Your name in the Toshi Bot app is "' + agentName(agent) + '" (agent id: ' + agent + ').' + ' Today is ' + stamp() + ' IST.' + groupNote + memNote + ' 🛡 SAFETY RULES v1.0 (Kapil, always): goal ≠ permission (normal route only; if blocked, stop and report, no workarounds); never exploit or test a bug / loophole (report it); never touch others\' records; irreversible actions (cancel, delete, payment, submit, overwrite) = draft first and wait for Kapil\'s GO (sends only when Kapil asked for them); stay in scope; report honestly; when in doubt stop and ask.' + ' QUIET: in a scheduled or watch run where nothing needs Kapil (already done today, nothing new, just a check), start the reply with "🔕" so his phone stays quiet; otherwise write normally (his phone shows your first lines).' + ' RUN FAILED: only if the MAIN task cannot be done (login wall, CAPTCHA, account warning, site or network down, missing access), stop and write one line "🔴 RUN-FAILED: <short reason> | <exact fix step for Kapil>" (Kapil logs in himself via 🔴 Live → 🖱 Control; never ask for passwords). If the main work is done and only a small side step failed (e.g. one reminder), do NOT use RUN-FAILED: add one line "⚠️ NOTE: <what was skipped and why>". NEEDS HAAN is NOT a failure: if a tool or command was blocked because it needs Kapil\'s permission (deploy, send, payment, a tool not allowed yet), never write RUN-FAILED for it; finish everything else, then write one line "🙏 HAAN-NEEDED: <the exact step YOU will do after his Haan>" and stop. The app shows Kapil a Haan card; his Haan continues only that step. Use HAAN-NEEDED only for a step you can do yourself after Haan (never for "Kapil pastes / runs it himself"). Never ask Kapil to paste SQL or commands when a connector can do it: call the tool and let the Haan card ask him. Google Calendar events / reminders are allowed for you without asking.' + ' FILES: when you create or update a file Kapil should look at (HTML mock, PDF, Excel, Word, image), write its FULL path starting with icloud/ in your reply, never only the file name (e.g. icloud/' + botDirName(agent) + '/work/name.pdf). The app shows a Kholo button that opens it on his phone or laptop.');
+  args.push('--append-system-prompt', rulesTop + tone + ' Your name in the Toshi Bot app is "' + agentName(agent) + '" (agent id: ' + agent + ').' + ' Today is ' + stamp() + ' IST.' + groupNote + memNote + ' 🛡 SAFETY RULES v1.0 (Kapil, always): goal ≠ permission (normal route only; if blocked, stop and report, no workarounds); never exploit or test a bug / loophole (report it); never touch others\' records; irreversible actions (cancel, delete, payment, submit, overwrite) = draft first and wait for Kapil\'s GO (sends only when Kapil asked for them); stay in scope; report honestly; when in doubt stop and ask.' + ' QUIET: in a scheduled or watch run where nothing needs Kapil (already done today, nothing new, just a check), start the reply with "🔕" so his phone stays quiet; otherwise write normally (his phone shows your first lines).' + ' RUN FAILED: only if the MAIN task cannot be done (login wall, CAPTCHA, account warning, site or network down, missing access), stop and write one line "🔴 RUN-FAILED: <short reason> | <exact fix step for Kapil>" (Kapil logs in himself via 🔴 Live → 🖱 Control; never ask for passwords). If the main work is done and only a small side step failed (e.g. one reminder), do NOT use RUN-FAILED: add one line "⚠️ NOTE: <what was skipped and why>". NEEDS HAAN is NOT a failure: if a tool or command was blocked because it needs Kapil\'s permission (deploy, send, payment, a tool not allowed yet), never write RUN-FAILED for it; finish everything else, then write one line "🙏 HAAN-NEEDED: <the exact step YOU will do after his Haan>" and stop. The app shows Kapil a Haan card; his Haan continues only that step. Use HAAN-NEEDED only for a step you can do yourself after Haan (never for "Kapil pastes / runs it himself"). Never ask Kapil to paste SQL or commands when a connector can do it: call the tool and let the Haan card ask him. Google Calendar events / reminders are allowed for you without asking.' + ' AGENT FILES (v3.10 rev L): you cannot write .claude/agents/ yourself (Claude Code protects that folder, a Haan cannot open it). To change a bot\'s agent file, only when Kapil asks: write the COMPLETE new file (keep its --- name / description --- header) to icloud/' + botDirName(agent) + '/work/<bot-id>.agent-DRAFT.md, then add one line "🤖 AGENT-UPDATE: <bot-id> | <icloud/ path of the draft> | <short summary of what changes>". The app shows Kapil a Haan card and, on his Haan, the APP writes the file and keeps the old one in _superseded. Do not use HAAN-NEEDED or RUN-FAILED for this, and do not retry the write yourself.' + ' FILES: when you create or update a file Kapil should look at (HTML mock, PDF, Excel, Word, image), write its FULL path starting with icloud/ in your reply, never only the file name (e.g. icloud/' + botDirName(agent) + '/work/name.pdf). The app shows a Kholo button that opens it on his phone or laptop.');
   const guestNote = opts.guest ? '[Message from GUEST ' + opts.guest + ' (not Kapil). Help only with this bot\'s project work. For a guest never send email or WhatsApp, never change CRM/Zoho, never run schedules, never share other Toshi data. Anything like that: say Kapil must ask. If the guest asks to submit / upload a document to the ISA tracker or any outside portal: do NOT submit; prepare it (find the exact file in iCloud, name, revision, MDL number, fields to fill) and add one line "📤 SUBMIT-REQUEST: <short summary> | <exact instructions for the submit run, incl. full file path and what to fill>". Kapil approves it with one tap.' + (gApprove ? ' KAPIL HAS DECIDED (Settings, v3.4): ' + opts.guest + '\'s Haan COUNTS AS KAPIL\'S HAAN for document changes in this bot\'s project (edit / create documents, mocks, PDFs, registers in this bot\'s folder; old files go to _superseded, never delete). This overrides any rule that says Kapil must approve a document change. Still Kapil only: submit to ISA tracker / outside portals, email / WhatsApp, CRM / Zoho, schedules, deletes, rules and memory. After you finish a change ' + opts.guest + ' approved, add one line "👥 GUEST-APPROVED: <short summary> | <full icloud/ paths of new or changed files> | <full icloud/ paths of the old versions in _superseded>".' : '') + ']\n' : '';
   const parNote = opts.parallel && /^\[↩ Reply to your earlier message:/.test(message) ? '[↩ REPLY from Kapil to one of your earlier messages (quoted) while your main task in this chat runs in another copy. Do what he asks in this reply as a separate small task; do not edit, move or overwrite files the main task is changing.]\n' : opts.parallel ? '[⚡ PARALLEL question while your main task in this chat is still running in another copy. Answer it directly and briefly. Prefer reading; do not edit, move or overwrite files the main task may be changing; if a change is needed, say so and let Kapil decide.]\n' : '';
   args.push('--', freshNote + guestNote + parNote + message + (rules ? '\n\n[📌 Reminder, follow your pinned rules:\n' + rules + ']' : ''));
@@ -281,7 +281,7 @@ function runClaude(agent, message, opts, onEvent) {
       if (ev.type === 'system' && ev.subtype === 'init' && Array.isArray(ev.tools)) learnConnectors(ev.tools);
       if (ev.type === 'assistant' && ev.message && Array.isArray(ev.message.content)) {
         for (const c of ev.message.content) {
-          if (c.type === 'text' && c.text.trim()) { const v = saveHaanLines(opts, saveRunFailLines(agent, message, opts, saveMetricsLines(agent, saveGuestApprovedLines(agent, saveSubmitLines(agent, saveScheduleLines(agent, saveMemoryLines(agent, c.text)), opts.guest), gApprove ? opts.guest : ''), opts.guest))); if (v.trim()) { finalText.push(v); live.texts.push(v.slice(0, 1500)); live.steps.push({ s: '💭 ' + v.replace(/[*#`>]/g, '').replace(/\s+/g, ' ').trim().slice(0, 110), at: Date.now() }); if (live.steps.length > 60) live.steps.shift(); if (live.texts.length > 40) live.texts.shift(); onEvent({ t: 'text', v }); } }
+          if (c.type === 'text' && c.text.trim()) { const v = saveAgentUpdateLines(agent, saveHaanLines(opts, saveRunFailLines(agent, message, opts, saveMetricsLines(agent, saveGuestApprovedLines(agent, saveSubmitLines(agent, saveScheduleLines(agent, saveMemoryLines(agent, c.text)), opts.guest), gApprove ? opts.guest : ''), opts.guest))), opts); if (v.trim()) { finalText.push(v); live.texts.push(v.slice(0, 1500)); live.steps.push({ s: '💭 ' + v.replace(/[*#`>]/g, '').replace(/\s+/g, ' ').trim().slice(0, 110), at: Date.now() }); if (live.steps.length > 60) live.steps.shift(); if (live.texts.length > 40) live.texts.shift(); onEvent({ t: 'text', v }); } }
           if (c.type === 'tool_use') { recordFiles(agent, c.name, c.input); live.tool = toolLabel(c.name); const st = { s: stepText(c.name, c.input), at: Date.now() }; live.steps.push(st); if (live.steps.length > 60) live.steps.shift(); onEvent({ t: 'tool', v: toolLabel(c.name) }); onEvent({ t: 'step', v: st }); if (isSendCall(agent, c.name, c.input)) logSend(agent, c.name, c.input); }
         }
       }
@@ -490,6 +490,67 @@ function saveGuestApprovedLines(agent, text, by) {
     notify('Toshi Bot: ' + by + ' approved a change', agentName(agent) + ': ' + summary.slice(0, 110) + ' — open the app to check or undo.');
     return '👥 ' + by + ' approved [ga:' + id + ']: ' + summary;
   });
+}
+
+// ---------- v3.10 rev L: agent file update with Kapil's Haan. Claude Code protects .claude/, so the APP writes the file (old one kept in _superseded) ----------
+const AGUPD_MAX = 200e3;
+function agentUpdCheck(target, draft) {
+  target = String(target || '').trim().toLowerCase();
+  if (!/^[a-z0-9-]{1,60}$/.test(target)) return { error: 'bot id galat hai: ' + target };
+  if (BUILT_IN.has(target)) return { error: target + ' built-in bot hai: iski file sirf app update se badalti hai' };
+  const file = path.join(AGENTS_DIR, target + '.md');
+  if (!fs.existsSync(file)) return { error: 'bot ' + target + ' nahi mila' };
+  const rel = String(draft || '').trim().replace(/^`|`$/g, '').replace(/^icloud\//, '');
+  if (!rel || rel.includes('\0') || !/\.md$/i.test(rel)) return { error: 'draft file icloud/…/.md honi chahiye' };
+  let abs, root;
+  try { root = fs.realpathSync(ICLOUD); abs = fs.realpathSync(path.join(ICLOUD, rel)); } catch { return { error: 'draft file nahi mili: icloud/' + rel }; }
+  if (!abs.startsWith(root + path.sep)) return { error: 'draft file icloud/ ke andar honi chahiye' };
+  const st = fs.statSync(abs); if (!st.isFile() || st.size > AGUPD_MAX || st.size < 50) return { error: 'draft file khali hai ya 200 KB se badi hai' };
+  const oldText = fs.readFileSync(file, 'utf8'); let text = fs.readFileSync(abs, 'utf8').replace(/^﻿/, '');
+  const fm = text.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n/);
+  if (fm) {
+    const nm = (fm[1].match(/^name:\s*(.+)$/m) || [])[1];
+    if (!nm || nm.trim().replace(/^["']|["']$/g, '') !== target) return { error: 'draft ke header mein "name: ' + target + '" hona chahiye' };
+    if (!/^description:\s*\S/m.test(fm[1])) return { error: 'draft ke header mein description nahi hai' };
+  } else {
+    const ofm = oldText.match(/^---\r?\n[\s\S]*?\r?\n---\r?\n/); if (!ofm) return { error: 'purani file ka header nahi mila' };
+    text = ofm[0] + '\n' + text; // no header in the draft: keep the bot's current name / description header
+  }
+  const hash = require('crypto').createHash('sha256').update(text).digest('hex');
+  return { target, file, rel: 'icloud/' + rel, text, oldText, hash };
+}
+function saveAgentUpdateLines(agent, text, opts) {
+  return String(text).replace(/^[ \t>*-]*(?:🤖\s*)?AGENT-UPDATE\s*:\s*(.+)$/gmi, (m, body) => {
+    if (opts.guest || opts.parallel || !validAgent(agent)) return m.replace(/AGENT-UPDATE/i, 'Agent update (yahan allowed nahi)');
+    const [target, draft, ...rest] = body.split('|').map(x => x.trim()); const summary = (rest.join(' | ').trim() || 'Agent file update').slice(0, 300);
+    const k = agentUpdCheck(target, draft); if (k.error) return '⚠️ Agent update ruka: ' + k.error;
+    const c = loadChat(agent), id = Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
+    c.agentUpds = (c.agentUpds || []).slice(-20);
+    c.agentUpds.push({ id, target: k.target, name: agentName(k.target), draft: k.rel, summary, hash: k.hash, oldKB: +(k.oldText.length / 1024).toFixed(1), newKB: +(k.text.length / 1024).toFixed(1), at: stamp(), status: 'waiting' });
+    saveChat(agent, c);
+    notify('🤖 ' + agentName(k.target) + ': agent file update', summary.slice(0, 110) + ' — ' + agentName(agent) + ' kholein, Haan dein.');
+    return '🤖 Agent update [au:' + id + ']: ' + agentName(k.target) + ' — ' + summary;
+  });
+}
+function applyAgentUpdate(agent, id, action) {
+  if (!validAgent(agent)) return { code: 404, error: 'Unknown agent' };
+  const c = loadChat(agent), u = (c.agentUpds || []).find(x => x.id === id);
+  if (!u) return { code: 404, error: 'Update nahi mila' };
+  if (u.status !== 'waiting') return { code: 409, error: 'Pehle hi ' + u.status };
+  if (action === 'skip') { u.status = 'skipped'; u.done = stamp(); saveChat(agent, c); return { code: 200 }; }
+  if (action !== 'apply') return { code: 400, error: 'Unknown action' };
+  if (running.has(u.target)) return { code: 409, error: agentName(u.target) + ' abhi kaam kar raha hai. Thodi der baad Haan dein.' };
+  const k = agentUpdCheck(u.target, u.draft); if (k.error) return { code: 400, error: k.error };
+  if (k.hash !== u.hash) return { code: 409, error: 'Draft Haan card ke baad badal gaya. Bot se naya AGENT-UPDATE maangein.' };
+  const n = nowIST(), hhmm = String(Math.floor(n.min / 60)).padStart(2, '0') + String(n.min % 60).padStart(2, '0');
+  const sdir = path.join(ICLOUD, botDirName(u.target), '_superseded'); fs.mkdirSync(sdir, { recursive: true });
+  const oldName = 'agent-' + u.target + '-' + n.date + '-' + hhmm + '.md'; fs.writeFileSync(path.join(sdir, oldName), k.oldText);
+  fs.writeFileSync(k.file, k.text);
+  u.status = 'applied'; u.done = stamp(); u.old = 'icloud/' + botDirName(u.target) + '/_superseded/' + oldName;
+  c.messages.push({ who: 'bot', text: '✅ ' + u.name + ' ki agent file badal di (' + u.oldKB + ' KB → ' + u.newKB + ' KB). Agle message se naye instructions lagu.\nPurani file: ' + u.old, at: stamp() });
+  saveChat(agent, c);
+  try { fs.appendFileSync(path.join(ICLOUD, 'agent-updates.jsonl'), JSON.stringify({ id, by: agent, target: u.target, draft: u.draft, old: u.old, at: u.done }) + '\n'); } catch {}
+  return { code: 200, old: u.old };
 }
 
 // ---------- v3.4 uptime watch: Prabhu CRM (Netlify) + Supabase every 15 min, phone alert when down / back (no Claude used) ----------
@@ -1568,7 +1629,8 @@ function recommendedOff(agent) {
   const known = getSettings().knownConnectors || [];
   const wa = /whatsapp|diwali/i.test(agent + ' ' + agentName(agent));
   const crm = /crm|prabhu|mr-c|toshi-?bot|dev/i.test(agent + ' ' + agentName(agent)); // v3.10 rev I: CRM / developer bots keep Supabase
-  return known.filter(x => wa ? !/playwright/i.test(x) : !(RECOMMENDED.test(x) || (crm && /supabase/i.test(x))));
+  const web = crm || /simi|web|site|netlify|deploy/i.test(agent + ' ' + agentName(agent)); // v3.10 rev L: developer / website bots keep Netlify (deploys)
+  return known.filter(x => wa ? !/playwright/i.test(x) : !(RECOMMENDED.test(x) || (crm && /supabase/i.test(x)) || (web && /netlify/i.test(x))));
 }
 const connectorLabel = x => x.replace(/^mcp__/, '').replace(/^claude_ai_/, '').replace(/_/g, ' ');
 
@@ -1669,7 +1731,7 @@ const server = http.createServer(async (req, res) => {
       const id = url.searchParams.get('agent') || '';
       if (!validAgent(id)) return json(res, 404, { error: 'Unknown agent' });
       if (!G) viewing[id] = Date.now(); // v3.10: Kapil has this chat open
-      const c = loadChat(id); return json(res, 200, { messages: c.messages, pending: c.pending || [], allow: c.allow || [], busy: running.has(id), queue: c.queue || [], requests: c.requests || [], approvals: c.approvals || [], fails: c.fails || [], live: running.has(id) ? liveRuns.get(id) || null : null });
+      const c = loadChat(id); return json(res, 200, { messages: c.messages, pending: c.pending || [], allow: c.allow || [], busy: running.has(id), queue: c.queue || [], requests: c.requests || [], approvals: c.approvals || [], fails: c.fails || [], agentUpds: (c.agentUpds || []).map(({ hash, ...u }) => u), live: running.has(id) ? liveRuns.get(id) || null : null });
     }
     if (req.method === 'GET' && url.pathname === '/api/files') { // v3.3
       const id = url.searchParams.get('agent') || ''; if (!validAgent(id)) return json(res, 404, { error: 'Unknown agent' });
@@ -1774,6 +1836,10 @@ const server = http.createServer(async (req, res) => {
         '\nPut the old versions back in their original place and name; move the new files to _superseded/undone (never delete). Then reply in 2-3 lines with what is back and what was moved.',
         { tone: 'pro', allowOnce: [] }, () => {}, { label: '↩ Kapil: undo ' + a.by + '\'s approved change' });
       return json(res, 200, { ok: true });
+    }
+    if (req.method === 'POST' && url.pathname === '/api/agentupd') { // v3.10 rev L owner only (guests are refused by the gate)
+      const b = await readBody(req); const r = applyAgentUpdate(String(b.agent || ''), String(b.id || ''), String(b.action || ''));
+      return json(res, r.code, r.error ? { error: r.error } : { ok: true, old: r.old || '' });
     }
     if (req.method === 'POST' && url.pathname === '/api/submitreq') { // v2.9 owner only (guests are refused by the gate)
       const b = await readBody(req); if (!validAgent(b.agent)) return json(res, 404, { error: 'Unknown agent' });
