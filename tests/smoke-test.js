@@ -211,7 +211,14 @@ const fails = []; const check = (ok, what) => { console.log((ok ? '  ✓ ' : '  
     const lbot = await p.evaluate(() => fetch('/api/chat?agent=linkedin-desk').then(r => r.json()).then(d => d.messages.filter(m => m.who === 'bot').pop()));
     check(lbot && lbot.text === 'guestmode yes', 'Guest run: no connectors, nothing pre-approved');
     // v3.10 rev M: team live: who is on the bot, team chat (never goes to the bot), double-work check
-    { const kc = await p.evaluate(() => fetch('/api/chat?agent=linkedin-desk').then(r => r.json()));
+    { const sa = async () => (await p.evaluate(() => fetch('/api/chat?agent=linkedin-desk').then(r => r.json()))).team.people[0].seenAt || 0;
+      const s0 = await sa(); await p.waitForTimeout(1100); await gp.evaluate(() => fetch('/api/chat?agent=linkedin-desk').then(r => r.text())); const s1 = await sa();
+      await gp.evaluate(() => fetch('/api/chat?agent=linkedin-desk&act=1').then(r => r.text())); const s2 = await sa();
+      check(s1 === s0 && s2 > s1, 'Team live (rev O): only real use of the screen counts (a tab just left open does not)');
+      await gp.evaluate(() => fetch('/api/chat?agent=linkedin-desk&act=1').then(r => r.text())); await p.evaluate(() => fetch('/api/chat?agent=linkedin-desk&act=1').then(r => r.text()));
+      const offTxt = await p.evaluate(() => { showTeam({ people: [{ name: 'Ritvik', live: false, seenAt: Date.now() - 600000 }], unread: 0 }); const t = $('teamBtn').textContent + '|' + $('teamBtn').title; showTeam(null); return t; });
+      check(/⚪ Ritvik offline/.test(offTxt) && /last seen \d\d:\d\d/.test(offTxt), 'Team chip shows ⚪ offline with last seen time');
+      const kc = await p.evaluate(() => fetch('/api/chat?agent=linkedin-desk').then(r => r.json()));
       check(kc.team && kc.team.people.length === 1 && kc.team.people[0].name === 'Ritvik' && kc.team.people[0].live === true, 'Team live: Kapil sees 🟢 Ritvik live on the shared bot');
       const gc = await gp.evaluate(() => fetch('/api/chat?agent=linkedin-desk').then(r => r.json()));
       check(gc.team && gc.team.people[0].name === 'Kapil' && gc.team.people[0].live === true, 'Team live: Ritvik sees 🟢 Kapil live');

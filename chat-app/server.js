@@ -9,7 +9,7 @@ const path = require('path');
 const os = require('os');
 const { spawn, execFile } = require('child_process');
 
-const VERSION = 'v3.10 rev N';
+const VERSION = 'v3.10 rev O';
 const PORT = Number(process.env.PORT || 3737);
 const HOST = process.env.HOST || '127.0.0.1'; // local only; use Tailscale later for MacBook/iPhone
 const PROJECT = path.resolve(__dirname, '..');
@@ -577,7 +577,7 @@ function teamPost(agent, me, text) {
   text = String(text || '').trim().slice(0, 2000); if (!text) return { code: 400, error: 'Khali message' };
   const t = loadTeam(agent), ts = Date.now();
   t.msgs = [...(t.msgs || []), { id: ts.toString(36) + Math.random().toString(36).slice(2, 5), from: me, text, at: stamp(), ts }].slice(-300);
-  t.read = { ...(t.read || {}), [me]: ts };
+  t.read = { ...(t.read || {}), [me]: ts }; seen(agent, me); // writing = really here
   fs.mkdirSync(TEAM_DIR, { recursive: true }); writeJSON(teamFile(agent), t);
   const p = presence.get(agent) || new Map();
   if (me !== 'Kapil' && Date.now() - (p.get('Kapil') || 0) >= LIVE_MS) notify('💬 ' + me + ' (' + agentName(agent) + ')', text.slice(0, 160), { agent }); // Kapil not on this chat: phone push
@@ -1762,7 +1762,7 @@ const server = http.createServer(async (req, res) => {
       const id = url.searchParams.get('agent') || '';
       if (!validAgent(id)) return json(res, 404, { error: 'Unknown agent' });
       if (!G) viewing[id] = Date.now(); // v3.10: Kapil has this chat open
-      seen(id, G ? G.name : 'Kapil'); const team = teamView(id, G ? G.name : 'Kapil'); // v3.10 rev M
+      if (url.searchParams.get('act') === '1') seen(id, G ? G.name : 'Kapil'); const team = teamView(id, G ? G.name : 'Kapil'); // v3.10 rev M
       const c = loadChat(id); return json(res, 200, { messages: c.messages, pending: c.pending || [], allow: c.allow || [], busy: running.has(id), queue: c.queue || [], requests: c.requests || [], approvals: c.approvals || [], fails: c.fails || [], agentUpds: (c.agentUpds || []).map(({ hash, ...u }) => u), live: running.has(id) ? liveRuns.get(id) || null : null, team });
     }
     if (req.method === 'GET' && url.pathname === '/api/files') { // v3.3
@@ -1873,7 +1873,7 @@ const server = http.createServer(async (req, res) => {
       const me = G ? G.name : 'Kapil';
       if (req.method === 'GET') { const id = url.searchParams.get('agent') || ''; if (!validAgent(id)) return json(res, 404, { error: 'Unknown agent' });
         if (!teamPeople(id).includes(me)) return json(res, 403, { error: 'Is bot par team chat nahi hai.' });
-        seen(id, me); const t = loadTeam(id); t.read = { ...(t.read || {}), [me]: Date.now() }; fs.mkdirSync(TEAM_DIR, { recursive: true }); writeJSON(teamFile(id), t);
+        if (url.searchParams.get('act') === '1') seen(id, me); const t = loadTeam(id); t.read = { ...(t.read || {}), [me]: Date.now() }; fs.mkdirSync(TEAM_DIR, { recursive: true }); writeJSON(teamFile(id), t);
         return json(res, 200, { me, msgs: (t.msgs || []).slice(-100), team: teamView(id, me) }); }
       if (req.method === 'POST') { const b = req._body || await readBody(req); if (!validAgent(String(b.agent || ''))) return json(res, 404, { error: 'Unknown agent' });
         const r = teamPost(String(b.agent), me, b.text); return json(res, r.code, r.error ? { error: r.error } : { ok: true }); }

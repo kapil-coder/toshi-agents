@@ -13,7 +13,7 @@
 <meta name="theme-color" content="#16202f">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&family=Manrope:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap">
 <style>
-/* Toshi Bot Chat App v3.10 rev N (11-12-2026). Same look as the approved mock. */
+/* Toshi Bot Chat App v3.10 rev O (11-12-2026). Same look as the approved mock. */
 :root{
   --bg:#eef1f6; --surface:#ffffff; --surface-2:#f4f6fa; --line:#d9deea;
   --fg:#16202f; --muted:#5d6a80; --accent:#e58a1f; --accent-ink:#ffffff;
@@ -370,7 +370,7 @@ label:has(> input[type=checkbox]:checked){color:var(--fg)}
   .composer .stop,.composer .parb{height:36px}
 }
 </style>
-<div class="teambox" id="teamBox" hidden><div class="th"><b id="teamTitle">💬 Team chat</b><span class="note">bot ko nahi jaata</span><button class="ghost" id="teamX" type="button" aria-label="Band karo">✕</button></div><div class="tms" id="teamMsgs"></div><form id="teamForm"><input id="teamInp" maxlength="2000" placeholder="Team ko likho…" autocomplete="off"><button class="btn pri" type="submit">Bhejo</button></form></div>
+<div class="teambox" id="teamBox" hidden><div class="th"><b id="teamTitle">💬 Team chat</b><span class="note">bot ko nahi jaata</span><button class="ghost" id="teamX" type="button" aria-label="Band karo">✕</button></div><div id="teamStat"></div><div class="tms" id="teamMsgs"></div><form id="teamForm"><input id="teamInp" maxlength="2000" placeholder="Team ko likho…" autocomplete="off"><button class="btn pri" type="submit">Bhejo</button></form></div>
 <div class="teambox dupbox" id="dupBox" hidden><b>⚠️ Ye kaam pehle se chal raha hai</b><div class="note" id="dupNote"></div><div class="sbtns"><button class="btn pri" id="dupTalk" type="button">💬 Baat karo</button><button class="btn" id="dupSend" type="button">Phir bhi bhejo</button><button class="btn" id="dupNo" type="button">✕ Ruko</button></div></div>
 <div class="loginbar" id="loginBar" hidden><b id="lgTitle">🔑 Claude login</b> <span class="meta" id="lgLeft"></span><div id="lgMsg"></div>
   <ol id="lgSteps"><li>Live mein Claude ka page dikhega</li><li>Zaroorat ho to apne Claude account se login karein (🖱 Control se, aap khud)</li><li><b>Authorize</b> dabayein</li></ol>
@@ -887,7 +887,7 @@ const liveSig = d => d.live ? (d.live.texts || []).length + '|' + (d.live.tool |
 const qSig = d => (d.queue || []).map(x => x.id + x.text.length).join(',');
 async function loadChat(pre) {
   const want = cur; // v3.5 rev B: an older, slower answer must never paint over the bot you switched to
-  const d = pre || await (await fetch('/api/chat?agent=' + encodeURIComponent(want))).json();
+  const d = pre || await (await fetch('/api/chat?agent=' + encodeURIComponent(want) + actQ())).json();
   if (want !== cur) return;
   serverBusy = !!d.busy && !busyAgents.has(cur); curLive = d.live || null;
   lastChatD = d; showTeam(d.team); // v3.10 rev M
@@ -1178,23 +1178,34 @@ $('form').onsubmit = e => { e.preventDefault(); const t = takeInput(); if (!t) r
   dupAsk(t, () => send(t)); }; // v3.10 rev M: double-work check first
 // ---------- v3.10 rev M: team live on a bot (Kapil + guests): 🟢 who is here, 💬 team chat (never goes to the bot), ⚠️ double-work check ----------
 var teamInfo = null, teamOn = false, lastChatD = null, teamTimer = null;
+// v3.10 rev O: 🟢 live only when the person really uses the screen (tap / key / mouse / scroll in the last 90 s, window in front), not when a tab is just left open
+var lastAct = Date.now();
+['pointerdown', 'keydown', 'wheel', 'touchstart', 'focus'].forEach(e => window.addEventListener(e, () => { lastAct = Date.now(); }, { passive: true }));
+window.addEventListener('mousemove', () => { lastAct = Date.now(); }, { passive: true });
+function actQ() { return (!document.hidden && document.hasFocus() && Date.now() - lastAct < 90e3) ? '&act=1' : ''; }
+function seenTxt(ts) { if (!ts) return 'abhi tak nahi aaye'; const d = new Date(ts), now = new Date(), o = { timeZone: 'Asia/Kolkata' };
+  const day = x => x.toLocaleDateString('en-GB', o), hm = d.toLocaleTimeString('en-GB', { ...o, hour: '2-digit', minute: '2-digit' });
+  return 'last seen ' + (day(d) === day(now) ? hm : day(d).slice(0, 5) + ' ' + hm); }
 const MY_NAME = GUEST ? GUEST.name : 'Kapil';
 function showTeam(t) {
   teamInfo = t || null; teamOn = !!(teamInfo && teamInfo.people.length); const b = $('teamBtn');
   if (!teamOn) { b.hidden = true; if (!$('teamBox').hidden) closeTeam(); return; }
   const live = teamInfo.people.filter(p => p.live).map(p => p.name), names = teamInfo.people.map(p => p.name);
   b.hidden = false; b.className = 'ghost teamchip' + (live.length ? ' on' : '');
-  b.textContent = (live.length ? '🟢 ' + live.join(', ') + ' live' : '⚪ ' + names.join(', ')) + ' · 💬' + (teamInfo.unread ? ' (' + teamInfo.unread + ')' : '');
-  b.title = 'Team chat: ' + names.join(', ') + ' (bot ko nahi jaata)';
+  const off = teamInfo.people.filter(p => !p.live);
+  b.textContent = (live.length ? '🟢 ' + live.join(', ') + ' live' : '') + (live.length && off.length ? ' · ' : '') + (off.length ? '⚪ ' + off.map(p => p.name).join(', ') + ' offline' : '') + ' · 💬' + (teamInfo.unread ? ' (' + teamInfo.unread + ')' : '');
+  b.title = teamInfo.people.map(p => p.name + ': ' + (p.live ? 'live' : 'offline, ' + seenTxt(p.seenAt))).join('\n') + '\nTeam chat (bot ko nahi jaata)';
+  if (!$('teamBox').hidden) teamStatus();
 }
 async function teamLoad() {
-  const a = cur; const d = await (await fetch('/api/teamchat?agent=' + encodeURIComponent(a))).json(); if (a !== cur || d.error) return;
+  const a = cur; const d = await (await fetch('/api/teamchat?agent=' + encodeURIComponent(a) + actQ())).json(); if (a !== cur || d.error) return;
   const box = $('teamMsgs'), atEnd = box.scrollHeight - box.scrollTop - box.clientHeight < 40;
   box.replaceChildren(...(d.msgs.length ? d.msgs.map(m => { const x = el('div', 'tm' + (m.from === d.me ? ' mine' : '')); x.append(el('span', 'byl', m.from + ' · ' + m.at), document.createTextNode(m.text)); return x; }) : [el('div', 'note', 'Abhi koi message nahi. Yahan likha bot ko nahi jaata.')]));
   if (atEnd) box.scrollTop = box.scrollHeight;
-  if (d.team) showTeam(d.team);
+  if (d.team) showTeam(d.team); teamStatus();
   $('teamTitle').textContent = '💬 ' + [d.me, ...(d.team ? d.team.people.map(p => p.name) : [])].join(' ↔ ');
 }
+function teamStatus() { const n = $('teamStat'); if (!n || !teamInfo) return; n.replaceChildren(...teamInfo.people.map(p => el('div', 'note', (p.live ? '🟢 ' + p.name + ' live hai' : '⚪ ' + p.name + ' offline (' + seenTxt(p.seenAt) + '). Message save hoga, app kholne par dikhega.')))); }
 function openTeam() { $('teamBox').hidden = false; teamLoad().catch(() => {}); clearInterval(teamTimer); teamTimer = setInterval(() => { if (!document.hidden && !$('teamBox').hidden) teamLoad().catch(() => {}); }, 4000); setTimeout(() => $('teamInp').focus(), 50); }
 function closeTeam() { $('teamBox').hidden = true; clearInterval(teamTimer); }
 $('teamBtn').onclick = () => $('teamBox').hidden ? openTeam() : closeTeam();
@@ -1358,11 +1369,11 @@ $('save').onclick = async () => {
 async function poll() {
   if (document.hidden || !$('overlay').hidden || !$('auto').hidden || !$('watchBox').hidden) return;
   if (busyAgents.has(cur)) { // v2.9 rev D: while your own message runs, still show queue items others add (e.g. a guest's photo)
-    try { const d = await (await fetch('/api/chat?agent=' + encodeURIComponent(cur))).json(); if (shown.agent === cur) { lastChatD = d; showTeam(d.team); } if (shown.agent === cur && qSig(d) !== shown.q) { shown.q = qSig(d); showQueue(d.queue, (d.pending || []).length); } } catch {}
+    try { const d = await (await fetch('/api/chat?agent=' + encodeURIComponent(cur) + actQ())).json(); if (shown.agent === cur) { lastChatD = d; showTeam(d.team); } if (shown.agent === cur && qSig(d) !== shown.q) { shown.q = qSig(d); showQueue(d.queue, (d.pending || []).length); } } catch {}
     return;
   }
   try {
-    const d = await (await fetch('/api/chat?agent=' + encodeURIComponent(cur))).json();
+    const d = await (await fetch('/api/chat?agent=' + encodeURIComponent(cur) + actQ())).json();
     if (shown.agent !== cur) return;
     lastChatD = d; showTeam(d.team); // v3.10 rev M
     if (d.messages.length !== shown.count || (d.pending || []).length !== shown.pending || !!d.busy !== shown.busy || qSig(d) !== shown.q || liveSig(d) !== shown.liveSig) loadChat(d);
