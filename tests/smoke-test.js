@@ -210,6 +210,31 @@ const fails = []; const check = (ok, what) => { console.log((ok ? '  ✓ ' : '  
     check(lc && lc.by === 'Ritvik' && lc.text === 'guest hello', 'Guest message saved with their name');
     const lbot = await p.evaluate(() => fetch('/api/chat?agent=linkedin-desk').then(r => r.json()).then(d => d.messages.filter(m => m.who === 'bot').pop()));
     check(lbot && lbot.text === 'guestmode yes', 'Guest run: no connectors, nothing pre-approved');
+    // v3.10 rev M: team live: who is on the bot, team chat (never goes to the bot), double-work check
+    { const kc = await p.evaluate(() => fetch('/api/chat?agent=linkedin-desk').then(r => r.json()));
+      check(kc.team && kc.team.people.length === 1 && kc.team.people[0].name === 'Ritvik' && kc.team.people[0].live === true, 'Team live: Kapil sees 🟢 Ritvik live on the shared bot');
+      const gc = await gp.evaluate(() => fetch('/api/chat?agent=linkedin-desk').then(r => r.json()));
+      check(gc.team && gc.team.people[0].name === 'Kapil' && gc.team.people[0].live === true, 'Team live: Ritvik sees 🟢 Kapil live');
+      const mc = await p.evaluate(() => fetch('/api/chat?agent=mr-c').then(r => r.json()));
+      check(!mc.team, 'Team live: no team chip on a bot without guests');
+      await gp.evaluate(() => loadChat()); await gp.waitForTimeout(400);
+      check(await gp.isVisible('#teamBtn') && /🟢 Kapil live/.test(await gp.textContent('#teamBtn')), 'Team chip shows on the guest screen');
+      const before = kc.messages.length;
+      await gp.click('#teamBtn'); await gp.waitForTimeout(400); await gp.fill('#teamInp', 'Sir ENG-003 main kar raha hoon'); await gp.press('#teamInp', 'Enter'); await gp.waitForTimeout(800);
+      const kc2 = await p.evaluate(() => fetch('/api/chat?agent=linkedin-desk').then(r => r.json()));
+      check(kc2.team.unread === 1 && kc2.messages.length === before, 'Team chat: Kapil gets 1 unread, nothing goes to the bot');
+      const tk = await p.evaluate(() => fetch('/api/teamchat?agent=linkedin-desk').then(r => r.json()));
+      const kc3 = await p.evaluate(() => fetch('/api/chat?agent=linkedin-desk').then(r => r.json()));
+      check(tk.msgs.length === 1 && tk.msgs[0].from === 'Ritvik' && /ENG-003/.test(tk.msgs[0].text) && kc3.team.unread === 0, 'Team chat: Kapil reads Ritvik\'s message, unread clears');
+      const gx = await gp.evaluate(() => fetch('/api/teamchat?agent=mr-c').then(r => r.status));
+      check(gx === 403, 'Team chat: guest cannot open another bot\'s team chat');
+      await gp.click('#teamX');
+      await gp.fill('#inp', 'owner note again'); await gp.click('#sendBtn'); await gp.waitForTimeout(500);
+      const dup = await gp.isVisible('#dupBox') && /Kapil/.test(await gp.textContent('#dupNote'));
+      await gp.click('#dupNo'); await gp.waitForTimeout(200);
+      const kc4 = await p.evaluate(() => fetch('/api/chat?agent=linkedin-desk').then(r => r.json()));
+      check(dup && (await gp.inputValue('#inp')) === 'owner note again' && kc4.messages.length === kc3.messages.length, "Double-work check: a similar command Kapil sent asks first; '✕ Ruko' keeps the text, nothing sent");
+      await gp.fill('#inp', ''); }
     // v2.9 rev E: the guest sees live progress of a task Kapil started
     p.evaluate(() => fetch('/api/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ agent: 'linkedin-desk', message: 'slowprogress' }) }).then(r => r.text()));
     await gp.waitForTimeout(5500);

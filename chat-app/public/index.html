@@ -13,7 +13,7 @@
 <meta name="theme-color" content="#16202f">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&family=Manrope:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap">
 <style>
-/* Toshi Bot Chat App v3.10 rev L (11-12-2026). Same look as the approved mock. */
+/* Toshi Bot Chat App v3.10 rev M (11-12-2026). Same look as the approved mock. */
 :root{
   --bg:#eef1f6; --surface:#ffffff; --surface-2:#f4f6fa; --line:#d9deea;
   --fg:#16202f; --muted:#5d6a80; --accent:#e58a1f; --accent-ink:#ffffff;
@@ -120,6 +120,12 @@ mark.fm.cur{outline:2px solid #e0a92e;background:rgba(245,195,59,.9)}
 .m .sreq{border-color:#e0a92e;background:rgba(224,169,46,.09)}
 .m .sgap{border-color:#6b4fb3;background:rgba(107,79,179,.08)}
 .m .sfail{border-color:#c9473f;background:rgba(201,71,63,.08)}
+.teamchip{border-radius:999px!important;font-size:12px!important}.teamchip.on{color:#1f9d6e;border-color:#34c38f!important;background:rgba(52,195,143,.12)!important}
+.teambox{position:fixed;left:50%;transform:translateX(-50%);bottom:12px;z-index:61;width:min(440px,calc(100% - 24px));background:var(--surface);color:var(--fg);border:2px solid var(--accent);border-radius:16px;padding:10px 12px;box-shadow:0 8px 28px rgba(0,0,0,.25);font-size:14px}
+.teambox .th{display:flex;align-items:center;gap:6px}.teambox .th b{flex:1}.teambox .tms{max-height:min(46vh,340px);overflow:auto;display:flex;flex-direction:column;gap:6px;margin:8px 0;padding:4px}
+.teambox .tm{max-width:85%;padding:6px 9px;border-radius:10px;background:var(--surface-2,rgba(127,127,127,.12));white-space:pre-wrap;word-break:break-word}.teambox .tm.mine{align-self:flex-end;background:rgba(59,91,219,.18)}
+.teambox .tm .byl{display:block;font-size:11px;opacity:.75}.teambox form{display:flex;gap:6px}.teambox input{flex:1;min-width:0}.teambox .sbtns{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+.dupbox{border-color:#e5484d}
 .loginbar{position:fixed;left:50%;transform:translateX(-50%);top:8px;z-index:60;width:min(440px,calc(100% - 24px));background:var(--surface);color:var(--fg);border:2px solid var(--accent);border-radius:14px;padding:10px 12px;box-shadow:0 6px 24px rgba(0,0,0,.18);font-size:14px}.loginbar .row{display:flex;gap:6px;margin-top:6px}.loginbar input{flex:1;min-width:0}.loginbar ol{margin:4px 0;padding-left:18px}
 .authc{border:1px solid var(--line);border-radius:10px;padding:8px 10px;margin:6px 0}.authc .upt:first-child{border-top:0}.authc pre{white-space:pre-wrap;word-break:break-all;font-size:12px}
 .upt{display:flex;gap:8px;align-items:center;font-size:13px;padding:4px 0;border-top:1px solid var(--line)}.upt b{flex:1}
@@ -364,6 +370,8 @@ label:has(> input[type=checkbox]:checked){color:var(--fg)}
   .composer .stop,.composer .parb{height:36px}
 }
 </style>
+<div class="teambox" id="teamBox" hidden><div class="th"><b id="teamTitle">💬 Team chat</b><span class="note">bot ko nahi jaata</span><button class="ghost" id="teamX" type="button" aria-label="Band karo">✕</button></div><div class="tms" id="teamMsgs"></div><form id="teamForm"><input id="teamInp" maxlength="2000" placeholder="Team ko likho…" autocomplete="off"><button class="btn pri" type="submit">Bhejo</button></form></div>
+<div class="teambox dupbox" id="dupBox" hidden><b>⚠️ Ye kaam pehle se chal raha hai</b><div class="note" id="dupNote"></div><div class="sbtns"><button class="btn pri" id="dupTalk" type="button">💬 Baat karo</button><button class="btn" id="dupSend" type="button">Phir bhi bhejo</button><button class="btn" id="dupNo" type="button">✕ Ruko</button></div></div>
 <div class="loginbar" id="loginBar" hidden><b id="lgTitle">🔑 Claude login</b> <span class="meta" id="lgLeft"></span><div id="lgMsg"></div>
   <ol id="lgSteps"><li>Live mein Claude ka page dikhega</li><li>Zaroorat ho to apne Claude account se login karein (🖱 Control se, aap khud)</li><li><b>Authorize</b> dabayein</li></ol>
   <div class="row" id="lgCodeRow"><input type="text" id="lgCode" placeholder="Code (sirf agar page par dikhe)" autocapitalize="off" autocomplete="off"><button class="btn" id="lgCodeGo" type="button">Bhejo</button></div>
@@ -383,6 +391,7 @@ label:has(> input[type=checkbox]:checked){color:var(--fg)}
         <span id="hav"></span>
         <div><b id="hname">Mr. C</b><button class="pinbtn" id="pinBtn" type="button" title="Pin this bot to the top of the list">☆ Pin</button><span class="role" id="hrole"></span></div>
         <div class="headbtns">
+          <button class="ghost teamchip" id="teamBtn" type="button" hidden></button>
           <div class="mode" role="group" aria-label="Personality"><button id="fun">Fun</button><button id="pro" class="on">Pro</button></div>
           <button class="ghost" id="liveBtn" title="Live view of the Mac mini screen">🔴 Live</button>
           <button class="ghost" id="watch" title="Control the Mac mini screen (VNC)">🖥 Watch</button>
@@ -881,6 +890,7 @@ async function loadChat(pre) {
   const d = pre || await (await fetch('/api/chat?agent=' + encodeURIComponent(want))).json();
   if (want !== cur) return;
   serverBusy = !!d.busy && !busyAgents.has(cur); curLive = d.live || null;
+  lastChatD = d; showTeam(d.team); // v3.10 rev M
   reqCache = Object.fromEntries((d.requests || []).map(r => [r.id, r]));
   gaCache = Object.fromEntries((d.approvals || []).map(r => [r.id, r])); // v3.4
   failCache = Object.fromEntries((d.fails || []).map(r => [r.id, r])); // v3.7
@@ -953,7 +963,7 @@ function addMsg(who, text, at, meta = {}) {
   if (who === 'me') {
     const live = meta.idx === undefined, by = meta.by || (live && GUEST ? GUEST.name : '');
     if (by) { d.classList.add('byg'); d.prepend(el('span', 'byl', by)); }
-    else if (GUEST) d.prepend(el('span', 'byl', 'Kapil'));
+    else if (GUEST || teamOn) d.prepend(el('span', 'byl', 'Kapil')); // v3.10 rev M: on a team bot every message shows its sender
   }
   d.querySelectorAll('pre.cb').forEach(pre => { const raw = pre.textContent; const b = el('button', 'cbcopy', '📋 Copy'); b.type = 'button'; b.onclick = () => copyText(raw, b); pre.append(b); });
   for (const id of reqIds) d.append(submitCard(id)); // v2.9
@@ -1165,7 +1175,59 @@ function clearReply() { replyTo = null; $('replyChip').hidden = true; syncSend()
 $('replyX').onclick = clearReply;
 $('form').onsubmit = e => { e.preventDefault(); const t = takeInput(); if (!t) return;
   if (replyTo) { const msg = '[↩ Reply to your earlier message: «' + replyTo + '»]\n' + t; const busy = isBusy(); clearReply(); return busy ? sendParallel(msg) : send(msg); }
-  send(t); };
+  dupAsk(t, () => send(t)); }; // v3.10 rev M: double-work check first
+// ---------- v3.10 rev M: team live on a bot (Kapil + guests): 🟢 who is here, 💬 team chat (never goes to the bot), ⚠️ double-work check ----------
+var teamInfo = null, teamOn = false, lastChatD = null, teamTimer = null;
+const MY_NAME = GUEST ? GUEST.name : 'Kapil';
+function showTeam(t) {
+  teamInfo = t || null; teamOn = !!(teamInfo && teamInfo.people.length); const b = $('teamBtn');
+  if (!teamOn) { b.hidden = true; if (!$('teamBox').hidden) closeTeam(); return; }
+  const live = teamInfo.people.filter(p => p.live).map(p => p.name), names = teamInfo.people.map(p => p.name);
+  b.hidden = false; b.className = 'ghost teamchip' + (live.length ? ' on' : '');
+  b.textContent = (live.length ? '🟢 ' + live.join(', ') + ' live' : '⚪ ' + names.join(', ')) + ' · 💬' + (teamInfo.unread ? ' (' + teamInfo.unread + ')' : '');
+  b.title = 'Team chat: ' + names.join(', ') + ' (bot ko nahi jaata)';
+}
+async function teamLoad() {
+  const a = cur; const d = await (await fetch('/api/teamchat?agent=' + encodeURIComponent(a))).json(); if (a !== cur || d.error) return;
+  const box = $('teamMsgs'), atEnd = box.scrollHeight - box.scrollTop - box.clientHeight < 40;
+  box.replaceChildren(...(d.msgs.length ? d.msgs.map(m => { const x = el('div', 'tm' + (m.from === d.me ? ' mine' : '')); x.append(el('span', 'byl', m.from + ' · ' + m.at), document.createTextNode(m.text)); return x; }) : [el('div', 'note', 'Abhi koi message nahi. Yahan likha bot ko nahi jaata.')]));
+  if (atEnd) box.scrollTop = box.scrollHeight;
+  if (d.team) showTeam(d.team);
+  $('teamTitle').textContent = '💬 ' + [d.me, ...(d.team ? d.team.people.map(p => p.name) : [])].join(' ↔ ');
+}
+function openTeam() { $('teamBox').hidden = false; teamLoad().catch(() => {}); clearInterval(teamTimer); teamTimer = setInterval(() => { if (!document.hidden && !$('teamBox').hidden) teamLoad().catch(() => {}); }, 4000); setTimeout(() => $('teamInp').focus(), 50); }
+function closeTeam() { $('teamBox').hidden = true; clearInterval(teamTimer); }
+$('teamBtn').onclick = () => $('teamBox').hidden ? openTeam() : closeTeam();
+$('teamX').onclick = closeTeam;
+$('teamForm').onsubmit = e => { e.preventDefault(); const t = $('teamInp').value.trim(); if (!t) return; $('teamInp').value = ''; post('/api/teamchat', { agent: cur, text: t }).then(() => teamLoad()).catch(er => alertBox(er.message)); };
+const istTs = at => { const m = String(at || '').match(/(\d{2})\/(\d{2})\/(\d{4}) (\d{2}):(\d{2})/); return m ? Date.UTC(+m[3], +m[2] - 1, +m[1], +m[4], +m[5]) - 5.5 * 3600e3 : 0; };
+const STOPW = new Set(['the', 'and', 'karo', 'kar', 'hai', 'for', 'this', 'that', 'with', 'from', 'mein', 'par', 'please', 'abhi', 'aur', 'kya', 'bhi', 'koi', 'yeh', 'woh']);
+const tWords = t => new Set((String(t).toLowerCase().match(/[a-z0-9&]{3,}/g) || []).filter(w => !STOPW.has(w)));
+const tDocs = t => new Set(String(t).toUpperCase().match(/\b[A-Z&]{2,5}-\d{3}\b/g) || []);
+function similarTask(a, b) {
+  const db = tDocs(b); for (const x of tDocs(a)) if (db.has(x)) return true;
+  const wa = tWords(a), wb = tWords(b); if (wa.size < 2 || wb.size < 2) return false;
+  let n = 0; for (const w of wa) if (wb.has(w)) n++; return n / (wa.size + wb.size - n) >= 0.5;
+}
+function dupFind(text) {
+  const d = lastChatD; if (!d || !teamOn || d.error) return null;
+  const byOf = m => m.by || 'Kapil';
+  const q = (d.queue || []).find(x => byOf(x) !== MY_NAME && similarTask(text, x.text)); if (q) return { by: byOf(q), text: q.text, how: 'line mein hai' };
+  const recent = (d.messages || []).filter(m => m.who === 'me' && byOf(m) !== MY_NAME && Date.now() - istTs(m.at) < 30 * 60e3).reverse();
+  const sim = recent.find(m => similarTask(text, m.text)); if (sim) return { by: byOf(sim), text: sim.text, at: sim.at, how: d.busy ? 'bot abhi kaam kar raha hai' : 'pichhle 30 min mein bheja' };
+  if (d.busy) { const last = [...(d.messages || [])].reverse().find(m => m.who === 'me'); if (last && byOf(last) !== MY_NAME) return { by: byOf(last), text: last.text, at: last.at, how: 'bot abhi unka kaam kar raha hai' }; }
+  return null;
+}
+function dupAsk(text, go) {
+  const f = dupFind(text); if (!f) return go();
+  $('dupNote').textContent = f.by + (f.at ? ' ne ' + String(f.at).slice(-5) + ' par' : ' ne') + ' bheja: "' + String(f.text).replace(/\s+/g, ' ').slice(0, 160) + '" (' + f.how + ').';
+  $('dupTalk').textContent = '💬 ' + f.by + ' se baat karo'; $('dupSend').textContent = (lastChatD && lastChatD.busy) || isBusy() ? 'Phir bhi bhejo (line mein)' : 'Phir bhi bhejo';
+  $('dupBox').hidden = false;
+  const back = () => { $('inp').value = text; growInp(); };
+  $('dupTalk').onclick = () => { $('dupBox').hidden = true; back(); openTeam(); };
+  $('dupSend').onclick = () => { $('dupBox').hidden = true; go(); };
+  $('dupNo').onclick = () => { $('dupBox').hidden = true; back(); };
+}
 // ---------- v3.1 ⚡ parallel question and ➕ add to the running task ----------
 async function sendParallel(text) {
   if (!text) return; const agent = cur; forceBottom = true;
@@ -1296,12 +1358,13 @@ $('save').onclick = async () => {
 async function poll() {
   if (document.hidden || !$('overlay').hidden || !$('auto').hidden || !$('watchBox').hidden) return;
   if (busyAgents.has(cur)) { // v2.9 rev D: while your own message runs, still show queue items others add (e.g. a guest's photo)
-    try { const d = await (await fetch('/api/chat?agent=' + encodeURIComponent(cur))).json(); if (shown.agent === cur && qSig(d) !== shown.q) { shown.q = qSig(d); showQueue(d.queue, (d.pending || []).length); } } catch {}
+    try { const d = await (await fetch('/api/chat?agent=' + encodeURIComponent(cur))).json(); if (shown.agent === cur) { lastChatD = d; showTeam(d.team); } if (shown.agent === cur && qSig(d) !== shown.q) { shown.q = qSig(d); showQueue(d.queue, (d.pending || []).length); } } catch {}
     return;
   }
   try {
     const d = await (await fetch('/api/chat?agent=' + encodeURIComponent(cur))).json();
     if (shown.agent !== cur) return;
+    lastChatD = d; showTeam(d.team); // v3.10 rev M
     if (d.messages.length !== shown.count || (d.pending || []).length !== shown.pending || !!d.busy !== shown.busy || qSig(d) !== shown.q || liveSig(d) !== shown.liveSig) loadChat(d);
     loadAgentsQuiet();
   } catch {}
