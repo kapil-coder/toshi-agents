@@ -9,7 +9,7 @@ const path = require('path');
 const os = require('os');
 const { spawn, execFile } = require('child_process');
 
-const VERSION = 'v3.10 rev O';
+const VERSION = 'v3.10 rev P';
 const PORT = Number(process.env.PORT || 3737);
 const HOST = process.env.HOST || '127.0.0.1'; // local only; use Tailscale later for MacBook/iPhone
 const PROJECT = path.resolve(__dirname, '..');
@@ -1794,7 +1794,7 @@ const server = http.createServer(async (req, res) => {
         const was = url.searchParams.get('was'); // v3.10 rev E: say that a newer version was opened
         const page = html => { if (was) html = html.replace('<body>', '<body><div style="background:#fff4d6;border-bottom:1px solid #e0b44a;padding:6px 10px;font:12.5px sans-serif">"' + was.replace(/[<>&"]/g, '') + '" ab nahi hai; is document ka sabse naya version dikha raha hoon: ' + path.basename(full).replace(/[<>&]/g, '') + '</div>'); res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'Content-Security-Policy': 'sandbox', 'X-Content-Type-Options': 'nosniff' }); res.end(html); };
         const nm = path.basename(full);
-        if (/\.(xlsx|xlsm|docx)$/i.test(full)) { try { const b = fs.readFileSync(full); return page(/\.docx$/i.test(full) ? OFFICE.docxHtml(b, nm) : OFFICE.xlsxHtml(b, nm)); } catch (e) { /* fall back to LibreOffice below */ } }
+        if (/\.(xlsx|xlsm|docx|pptx)$/i.test(full)) { try { const b = fs.readFileSync(full); return page(/\.docx$/i.test(full) ? OFFICE.docxHtml(b, nm) : /\.pptx$/i.test(full) ? OFFICE.pptxHtml(b, nm) : OFFICE.xlsxHtml(b, nm)); } catch (e) { console.log('office preview:', nm, e.message); /* fall back to LibreOffice below */ } } // v3.10 rev P: PowerPoint too
         return officePreview(full, (e, pdf) => e ? page(OFFICE.msgPage(nm, 'Preview is not available for this file type on the Mac mini (' + e.message.replace(/Use ⬇ Download\.?/, '').trim() + '). Use ⬇ Download to open it.')) : send(pdf));
       }
       return send(full);

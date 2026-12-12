@@ -1,4 +1,5 @@
 // Toshi Bot v3.8 rev C (02-12-2026): Excel (.xlsx/.xlsm) and Word (.docx) preview as HTML, with no extra software.
+// v3.10 rev P (12-12-2026): PowerPoint (.pptx) preview too: slides with text, pictures and tables at their places (no LibreOffice needed).
 // Reads the zip with Node's own zlib. Dates show as dd-mm-yyyy.
 'use strict';
 const zlib = require('zlib');
@@ -12,7 +13,8 @@ function readZip(buf) {
     if (buf.readUInt32LE(p) !== 0x02014b50) break;
     const method = buf.readUInt16LE(p + 10), csize = buf.readUInt32LE(p + 20), nlen = buf.readUInt16LE(p + 28), xlen = buf.readUInt16LE(p + 30), clen = buf.readUInt16LE(p + 32), off = buf.readUInt32LE(p + 42);
     const name = buf.slice(p + 46, p + 46 + nlen).toString('utf8');
-    files[name] = () => { const ln = buf.readUInt16LE(off + 26), lx = buf.readUInt16LE(off + 28), s = off + 30 + ln + lx, d = buf.slice(s, s + csize); return (method === 8 ? zlib.inflateRawSync(d) : d).toString('utf8'); };
+    const raw = () => { const ln = buf.readUInt16LE(off + 26), lx = buf.readUInt16LE(off + 28), s = off + 30 + ln + lx, d = buf.slice(s, s + csize); return method === 8 ? zlib.inflateRawSync(d) : d; };
+    files[name] = () => raw().toString('utf8'); files[name].buf = raw;
     p += 46 + nlen + xlen + clen;
   }
   return files;
@@ -76,6 +78,85 @@ function docxHtml(buf, title) {
   return PAGE(title, '<div class="doc">' + (out || '<p class="note">No text found.</p>') + '<div class="note">Preview by Toshi Bot (text and tables only). Use ⬇ Download for the real file.</div></div>');
 }
 
+
+// ---------- v3.10 rev P: PowerPoint ----------
+const EMU = v => Number(v) || 0;
+function relsOf(z, part) { // 'ppt/slides/slide1.xml' -> { rId: 'ppt/media/image1.png' }
+  const dir = part.replace(/[^/]+$/, ''), rf = dir + '_rels/' + part.split('/').pop() + '.rels', out = {};
+  if (!z[rf]) return out;
+  for (const m of z[rf]().matchAll(/<Relationship\b[^>]*>/g)) {
+    const id = attr(m[0], 'Id'), t = attr(m[0], 'Target'); if (!id || !t || attr(m[0], 'TargetMode') === 'External') continue;
+    const parts = (t.startsWith('/') ? t.slice(1) : dir + t).split('/'), st = [];
+    for (const x of parts) { if (x === '..') st.pop(); else if (x !== '.') st.push(x); }
+    out[id] = st.join('/');
+  }
+  return out;
+}
+const xfrmOf = x => { const o = /<a:off\b[^>]*>/.exec(x), e = /<a:ext\b[^>]*cx=[^>]*>/.exec(x); return o && e ? { x: EMU(attr(o[0], 'x')), y: EMU(attr(o[0], 'y')), w: EMU(attr(e[0], 'cx')), h: EMU(attr(e[0], 'cy')) } : null; };
+const phOf = x => { const m = /<p:ph\b[^>]*>/.exec(x); return m ? { type: attr(m[0], 'type') || 'body', idx: attr(m[0], 'idx') } : null; };
+function layoutBoxes(z, layoutPart) { // placeholder positions from the slide layout (and its master)
+  const boxes = []; if (!layoutPart || !z[layoutPart]) return boxes;
+  const add = xml => { for (const m of xml.matchAll(/<p:sp\b[\s\S]*?<\/p:sp>/g)) { const ph = phOf(m[0]), xf = xfrmOf(m[0]); if (ph && xf) boxes.push({ ...ph, xf }); } };
+  add(z[layoutPart]()); const master = Object.values(relsOf(z, layoutPart)).find(t => /slideMasters\/slideMaster\d+\.xml$/.test(t)); if (master && z[master]) add(z[master]());
+  return boxes;
+}
+const findBox = (boxes, ph) => boxes.find(b => ph.idx && b.idx === ph.idx) || boxes.find(b => b.type === ph.type) || boxes.find(b => /title/i.test(ph.type) ? /title/i.test(b.type) : b.type === 'body');
+function paraHtml(p, W) {
+  const al = attr((/<a:pPr\b[^>]*>/.exec(p) || [''])[0], 'algn');
+  const runs = [...p.matchAll(/<a:r>([\s\S]*?)<\/a:r>|<a:r\s[^>]*>([\s\S]*?)<\/a:r>|<a:br\b[^>]*\/>/g)].map(m => {
+    if (!m[1] && !m[2]) return '<br>';
+    const r = m[1] || m[2], pr = (/<a:rPr\b[^>]*\/?>(?:[\s\S]*?<\/a:rPr>)?/.exec(r) || [''])[0], t = texts(r); if (!t) return '';
+    const sz = Number(attr(pr, 'sz')) || 0, col = (/<a:srgbClr\b[^>]*val="([0-9A-Fa-f]{6})"/.exec(pr) || [])[1];
+    let st = (sz ? 'font-size:' + (sz / 100 * 12700 / W * 100).toFixed(2) + 'cqw;' : '') + (col ? 'color:#' + col + ';' : '');
+    if (attr(pr, 'b') === '1') st += 'font-weight:700;'; if (attr(pr, 'i') === '1') st += 'font-style:italic;';
+    return st ? '<span style="' + st + '">' + esc(t) + '</span>' : esc(t);
+  }).join('');
+  return '<p' + (al === 'ctr' ? ' style="text-align:center"' : al === 'r' ? ' style="text-align:right"' : '') + '>' + (runs || '&nbsp;') + '</p>';
+}
+const MIME = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', svg: 'image/svg+xml', webp: 'image/webp', bmp: 'image/bmp' };
+function pptxHtml(buf, title) {
+  const z = readZip(buf), pres = z['ppt/presentation.xml'] ? z['ppt/presentation.xml']() : '';
+  const sz = /<p:sldSz\b[^>]*>/.exec(pres), W = sz ? EMU(attr(sz[0], 'cx')) : 12192000, H = sz ? EMU(attr(sz[0], 'cy')) : 6858000;
+  const prel = relsOf(z, 'ppt/presentation.xml');
+  let order = [...pres.matchAll(/<p:sldId\b[^>]*>/g)].map(m => prel[attr(m[0], 'r:id')]).filter(x => x && z[x]);
+  if (!order.length) order = Object.keys(z).filter(k => /^ppt\/slides\/slide\d+\.xml$/.test(k)).sort((a, b) => parseInt(a.match(/\d+/g).pop()) - parseInt(b.match(/\d+/g).pop()));
+  let budget = 25e6; // keep the page small enough for a phone
+  const pct = (v, of) => (v / of * 100).toFixed(3) + '%';
+  const slides = order.map((part, i) => {
+    const xml = z[part](), rels = relsOf(z, part), lay = Object.values(rels).find(t => /slideLayouts\/slideLayout\d+\.xml$/.test(t)), boxes = layoutBoxes(z, lay);
+    const bg = (/<p:bg>[\s\S]*?<a:srgbClr\b[^>]*val="([0-9A-Fa-f]{6})"/.exec(xml) || [])[1];
+    const tree = (/<p:spTree>([\s\S]*)<\/p:spTree>/.exec(xml) || ['', xml])[1];
+    let out = '', flow = 0;
+    for (const m of tree.matchAll(/<p:sp\b[\s\S]*?<\/p:sp>|<p:pic\b[\s\S]*?<\/p:pic>|<p:graphicFrame\b[\s\S]*?<\/p:graphicFrame>/g)) {
+      const x = m[0], ph = phOf(x); let xf = xfrmOf(x);
+      if (!xf && ph) { const b = findBox(boxes, ph); if (b) xf = b.xf; }
+      if (!xf) { xf = { x: W * 0.05, y: H * (0.1 + 0.15 * flow++), w: W * 0.9, h: H * 0.15 }; }
+      const pos = 'left:' + pct(xf.x, W) + ';top:' + pct(xf.y, H) + ';width:' + pct(xf.w, W) + ';height:' + pct(xf.h, H);
+      if (x.startsWith('<p:pic')) {
+        const rid = (/<a:blip\b[^>]*r:embed="([^"]+)"/.exec(x) || [])[1], f = rid && rels[rid], ext = f ? f.split('.').pop().toLowerCase() : '';
+        if (f && z[f] && MIME[ext]) { const b = z[f].buf(); if (b.length <= budget) { budget -= b.length; out += '<img class="el" style="' + pos + '" src="data:' + MIME[ext] + ';base64,' + b.toString('base64') + '" alt="">'; continue; } }
+        out += '<div class="el ph" style="' + pos + '">🖼 picture</div>'; continue;
+      }
+      if (x.startsWith('<p:graphicFrame')) {
+        const tbl = /<a:tbl>([\s\S]*?)<\/a:tbl>/.exec(x);
+        if (tbl) out += '<div class="el tb" style="' + pos + '"><table>' + [...tbl[1].matchAll(/<a:tr\b[\s\S]*?<\/a:tr>/g)].map(r => '<tr>' + [...r[0].matchAll(/<a:tc\b[\s\S]*?<\/a:tc>/g)].map(c => '<td>' + [...c[0].matchAll(/<a:p\b[\s\S]*?<\/a:p>/g)].map(p => esc(texts(p[0]))).join('<br>') + '</td>').join('') + '</tr>').join('') + '</table></div>';
+        else out += '<div class="el ph" style="' + pos + '">📊 chart / object</div>';
+        continue;
+      }
+      const body = /<p:txBody>([\s\S]*?)<\/p:txBody>/.exec(x); if (!body || !texts(body[1]).trim()) continue;
+      const fill = (/<p:spPr>[\s\S]*?<a:solidFill>\s*<a:srgbClr\b[^>]*val="([0-9A-Fa-f]{6})"[\s\S]*?<\/p:spPr>/.exec(x) || [])[1];
+      const anc = attr((/<a:bodyPr\b[^>]*>/.exec(body[1]) || [''])[0], 'anchor');
+      const isTitle = ph && /^(title|ctrTitle)$/.test(ph.type), centred = ph && /^(ctrTitle|subTitle)$/.test(ph.type);
+      out += '<div class="el tx' + (isTitle ? ' ti' : '') + '" style="' + pos + (centred ? ';text-align:center' : '') + (fill ? ';background:#' + fill : '') + (anc === 'ctr' ? ';justify-content:center' : anc === 'b' ? ';justify-content:flex-end' : '') + '">' + [...body[1].matchAll(/<a:p\b[\s\S]*?<\/a:p>|<a:p\/>/g)].map(p => paraHtml(p[0], W)).join('') + '</div>';
+    }
+    return '<div class="sn">Slide ' + (i + 1) + ' / ' + order.length + '</div><div class="slide" style="aspect-ratio:' + W + '/' + H + (bg ? ';background:#' + bg : '') + '">' + out + '</div>';
+  });
+  const css = '<style>.deck{max-width:960px;margin:0 auto;padding:10px}.sn{color:#6b7a74;font-size:12px;margin:12px 2px 4px}.slide{position:relative;width:100%;background:#fff;border:1px solid #dde5e1;border-radius:6px;overflow:hidden;container-type:inline-size;box-shadow:0 1px 4px rgba(0,0,0,.08);font-size:1.6cqw}' +
+    '.el{position:absolute;box-sizing:border-box;overflow:hidden}.tx{display:flex;flex-direction:column;padding:.4cqw .8cqw;line-height:1.2}.tx p{margin:0 0 .3em}.ti{font-weight:700;font-size:3cqw}img.el{object-fit:contain}' +
+    '.ph{display:flex;align-items:center;justify-content:center;background:#f4f6f5;color:#6b7a74;border:1px dashed #c9d3ce;font-size:1.4cqw}.tb{overflow:auto}.tb table{width:100%;font-size:1.2cqw}.tb td{white-space:normal;max-width:none;padding:.2cqw .4cqw}</style>';
+  return PAGE(title, css + '<div class="deck">' + (slides.join('') || '<p class="note">No slides found.</p>') + '<div class="note">Preview by Toshi Bot (' + order.length + ' slides: text, pictures, tables; fonts and effects may differ). Use ⬇ Download for the real file.</div></div>');
+}
+
 const msgPage = (title, msg) => PAGE(title, '<div class="doc"><h2>' + esc(title) + '</h2><p>' + esc(msg) + '</p></div>');
 
-module.exports = { xlsxHtml, docxHtml, msgPage, readZip };
+module.exports = { xlsxHtml, docxHtml, pptxHtml, msgPage, readZip };

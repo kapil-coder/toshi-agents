@@ -36,6 +36,22 @@ fs.mkdirSync(path.join(tmp, 'icloud', 'ISA - Jodova', 'ISA Submission 01-12-2026
     cd.push(ch, n); off += 30 + n.length + e.data.length; }
   const cdb = Buffer.concat(cd), end = Buffer.alloc(22); end.writeUInt32LE(0x06054b50, 0); end.writeUInt16LE(ents.length, 8); end.writeUInt16LE(ents.length, 10); end.writeUInt32LE(cdb.length, 12); end.writeUInt32LE(off, 16);
   fs.writeFileSync(path.join(tmp, 'icloud', 'linkedin-desk', 'work', 'deals.xlsx'), Buffer.concat([...parts, cdb, end]));
+  { // v3.10 rev P: a tiny real .pptx (one slide: title + text box) for the built-in PowerPoint preview
+    const zlib = require('zlib'), pe = [], pz = (n, t) => pe.push({ name: n, data: Buffer.from(t) });
+    pz('[Content_Types].xml', '<?xml version="1.0"?><Types/>');
+    pz('ppt/presentation.xml', '<p:presentation xmlns:p="p" xmlns:r="r"><p:sldIdLst><p:sldId id="256" r:id="rId2"/></p:sldIdLst><p:sldSz cx="12192000" cy="6858000"/></p:presentation>');
+    pz('ppt/_rels/presentation.xml.rels', '<Relationships><Relationship Id="rId2" Target="slides/slide1.xml"/></Relationships>');
+    pz('ppt/slides/slide1.xml', '<p:sld><p:cSld><p:spTree><p:sp><p:nvSpPr><p:nvPr><p:ph type="title"/></p:nvPr></p:nvSpPr><p:spPr><a:xfrm><a:off x="100" y="100"/><a:ext cx="9000000" cy="1000000"/></a:xfrm></p:spPr><p:txBody><a:bodyPr/><a:p><a:r><a:t>E6 vs Nergeco Labo5</a:t></a:r></a:p></p:txBody></p:sp>' +
+      '<p:sp><p:spPr><a:xfrm><a:off x="100" y="2000000"/><a:ext cx="5000000" cy="1000000"/></a:xfrm></p:spPr><p:txBody><a:bodyPr/><a:p><a:r><a:rPr sz="2800" b="1"><a:solidFill><a:srgbClr val="C01010"/></a:solidFill></a:rPr><a:t>Opening speed 2.0 m/s</a:t></a:r></a:p></p:txBody></p:sp></p:spTree></p:cSld></p:sld>');
+    const parts = [], cd = []; let off = 0;
+    for (const e of pe) { const n = Buffer.from(e.name), crc = zlib.crc32(e.data);
+      const lh = Buffer.alloc(30); lh.writeUInt32LE(0x04034b50, 0); lh.writeUInt16LE(20, 4); lh.writeUInt32LE(crc, 14); lh.writeUInt32LE(e.data.length, 18); lh.writeUInt32LE(e.data.length, 22); lh.writeUInt16LE(n.length, 26);
+      parts.push(lh, n, e.data);
+      const ch = Buffer.alloc(46); ch.writeUInt32LE(0x02014b50, 0); ch.writeUInt16LE(20, 4); ch.writeUInt16LE(20, 6); ch.writeUInt32LE(crc, 16); ch.writeUInt32LE(e.data.length, 20); ch.writeUInt32LE(e.data.length, 24); ch.writeUInt16LE(n.length, 28); ch.writeUInt32LE(off, 42);
+      cd.push(ch, n); off += 30 + n.length + e.data.length; }
+    const cdb = Buffer.concat(cd), end = Buffer.alloc(22); end.writeUInt32LE(0x06054b50, 0); end.writeUInt16LE(pe.length, 8); end.writeUInt16LE(pe.length, 10); end.writeUInt32LE(cdb.length, 12); end.writeUInt32LE(off, 16);
+    fs.writeFileSync(path.join(tmp, 'icloud', 'linkedin-desk', 'work', 'E6_vs_Nergeco.pptx'), Buffer.concat([...parts, cdb, end]));
+  }
 } fs.writeFileSync(path.join(tmp, 'icloud', 'shared', 'work', 'secret.txt'), 'owner only');
 fs.writeFileSync(path.join(tmp, 'icloud', 'schedules.json'), JSON.stringify([{ id: 's1', agent: 'linkedin-desk', task: 't', times: ['09:00'], days: [7], enabled: true }, { id: 's2', agent: 'linkedin-desk', task: 't', times: ['10:00', '09:00'], days: [7], enabled: true }]));
 // v3.5 Mac was off for 2 h: one missed schedule runs late, one with "Late chalao" OFF is skipped
@@ -462,6 +478,8 @@ const fails = []; const check = (ok, what) => { console.log((ok ? '  ✓ ' : '  
     // v3.8 rev C: Excel preview without LibreOffice (values, dd-mm-yyyy dates)
     const xp = await p.evaluate(() => fetch('/api/file?agent=linkedin-desk&path=icloud/linkedin-desk/work/deals.xlsx&preview=1').then(async r => [r.status, r.headers.get('content-type'), await r.text()]));
     check(xp[0] === 200 && /text\/html/.test(xp[1]) && xp[2].includes('Rivanshi Hospitality') && xp[2].includes('Bina team') && xp[2].includes('15000') && xp[2].includes('30-11-2026'), 'Excel preview built in (text, number, date dd-mm-yyyy)');
+    const pp = await p.evaluate(() => fetch('/api/file?agent=linkedin-desk&path=icloud/linkedin-desk/work/E6_vs_Nergeco.pptx&preview=1').then(async r => [r.status, r.headers.get('content-type'), await r.text()]));
+    check(pp[0] === 200 && /text\/html/.test(pp[1]) && pp[2].includes('E6 vs Nergeco Labo5') && pp[2].includes('Opening speed 2.0 m/s') && pp[2].includes('color:#C01010') && pp[2].includes('Slide 1 / 1') && !/LibreOffice/.test(pp[2]), 'PowerPoint preview built in (no LibreOffice): slides, text, colour');
     // v3.8 rev E: a bare file name the bot wrote is found anywhere in iCloud (owner only)
     const fb = await p.evaluate(() => fetch('/api/file?agent=linkedin-desk&path=TRAC-PSD-RAMS-002_vE.pdf').then(r => r.status));
     const nf = await p.evaluate(() => fetch('/api/file?agent=linkedin-desk&path=nothing_here.pdf').then(async r => [r.status, r.headers.get('content-type')]));
