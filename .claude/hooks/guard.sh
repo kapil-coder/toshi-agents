@@ -1,5 +1,6 @@
 #!/bin/bash
-# Toshi Bot guard hook v0.8 rev A (10-12-2026)
+# Toshi Bot guard hook v0.8 rev B (13-12-2026)
+# v0.8 rev B (Kapil 13-12-2026): Supabase create_project moved from blocked to "Haan every time".
 # v0.8: Supabase (Prabhu CRM database): reading (SELECT, list, logs) allowed; SQL that changes data, migrations, edge-function deploys and secrets
 #       need Kapil's Haan EVERY time (an earlier "always allow" does not count); pause / restore / branch delete-reset-merge are blocked.
 # v0.7: Google Calendar (Kapil 02-12-2026): all bots may create / update events, reminders, RSVPs without a card. Deleting an event still asks.
@@ -64,9 +65,9 @@ case "$t" in
   *supabase*)
     op="${t##*__}"
     case "$op" in
-      pause_project|restore_project|create_project|delete_branch|reset_branch|merge_branch|rebase_branch|create_branch|delete_notebook|delete_feedback)
+      pause_project|restore_project|delete_branch|reset_branch|merge_branch|rebase_branch|create_branch|delete_notebook|delete_feedback)
         decide deny "Toshi rule book: Supabase $op is blocked for bots (Kapil does it himself in Supabase): $tool";;
-      execute_sql|apply_migration|deploy_edge_function|create_edge_function_secret|run_notebook)
+      execute_sql|apply_migration|deploy_edge_function|create_edge_function_secret|run_notebook|create_project)
         q=$(printf '%s' "$input" | grep -o '"query"[[:space:]]*:[[:space:]]*"[^"]*' | head -1)
         if [ "$op" = "execute_sql" ] && [ -n "$q" ] && ! printf '%s' "$q" | grep -Eiq '(^|[^a-z_])(insert|update|delete|drop|truncate|alter|create|grant|revoke|replace|comment|vacuum|call|do|copy|merge|set|reindex|cluster|lock|refresh|security|owner)([^a-z_]|$)'; then
           decide allow "Supabase read-only SQL (SELECT) allowed: $tool"
