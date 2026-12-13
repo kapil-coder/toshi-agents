@@ -538,6 +538,10 @@ const fails = []; const check = (ok, what) => { console.log((ok ? '  ✓ ' : '  
       await p.evaluate(() => fetch('/api/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ agent: 'linkedin-desk', message: 'manualtest' }) }).then(r => r.text()));
       const pc4 = await p.evaluate(() => fetch('/api/chat?agent=linkedin-desk').then(r => r.json()));
       check(!pc4.pending.length && /👉 Aapka kaam: Supabase SQL Editor/.test(pc4.messages.filter(m => m.who === 'bot').pop().text), 'A step only Kapil can do himself shows as 👉 Aapka kaam, not a Haan card');
+      await p.evaluate(() => fetch('/api/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ agent: 'linkedin-desk', message: 'haansqltest' }) }).then(r => r.text()));
+      const pc5 = await p.evaluate(() => fetch('/api/chat?agent=linkedin-desk').then(r => r.json()));
+      check(pc5.pending.length === 1 && /^mcp__\w*[Ss]upabase\w*__execute_sql$/.test(pc5.pending[0].tool) && pc5.pending[0].once === true, 'Haan card for a Supabase write carries the tool (execute_sql), so Haan opens it once');
+      await p.evaluate(() => fetch('/api/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ agent: 'linkedin-desk', message: '❌ Nahi (Haan card se): skip' }) }).then(r => r.text()));
       await p.evaluate(() => selectChat('mr-c')); await p.waitForTimeout(600); }
     // v3.10 rev L: agent file update: bot writes a draft + AGENT-UPDATE line, Kapil's Haan makes the APP write the file (old kept in _superseded)
     { const dr = path.join(tmp, 'icloud', 'shared', 'work', 'en-50129.agent-DRAFT.md'), af = path.join(tmp, '.claude', 'agents', 'en-50129.md');
