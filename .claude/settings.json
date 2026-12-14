@@ -28,6 +28,16 @@
           }
         ]
       }
+    ],
+    "Elicitation": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${TOSHI_NODE:-node}\" \"$CLAUDE_PROJECT_DIR\"/.claude/hooks/elicit.js"
+          }
+        ]
+      }
     ]
   }
 }

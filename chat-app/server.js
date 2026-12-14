@@ -9,7 +9,7 @@ const path = require('path');
 const os = require('os');
 const { spawn, execFile } = require('child_process');
 
-const VERSION = 'v3.10 rev R';
+const VERSION = 'v3.10 rev S';
 const PORT = Number(process.env.PORT || 3737);
 const HOST = process.env.HOST || '127.0.0.1'; // local only; use Tailscale later for MacBook/iPhone
 const PROJECT = path.resolve(__dirname, '..');
@@ -262,6 +262,7 @@ function runClaude(agent, message, opts, onEvent) {
     GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'core.hooksPath', GIT_CONFIG_VALUE_0: path.join(PROJECT, 'chat-app', 'git-guard') };
   { const tk = opts.useToken ? readToken() : ''; if (tk) env.CLAUDE_CODE_OAUTH_TOKEN = tk; opts._usedToken = !!tk; } // v3.10 rev I: long token = BACKUP only (it does not load claude.ai connectors like Gmail / Supabase)
   env.TOSHI_ALLOW_ONCE = opts.guest ? '' : (opts.allowOnce || []).filter(Boolean).join(' '); // v3.10 rev I: Haan for THIS run (guard: Supabase writes need it every time)
+  env.TOSHI_NODE = process.execPath; // v3.10 rev S: elicit.js hook runs with the same node
   if (!SHARED_BROWSER.has(agent)) {
     env.TOSHI_BROWSER_PROFILE = path.join(os.homedir(), '.toshi-agents', 'chrome-profiles', agent);
     env.TOSHI_BROWSER_OUTPUT = path.join(os.homedir(), '.toshi-agents', 'browser-output', agent);
