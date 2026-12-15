@@ -25,6 +25,10 @@
           {
             "type": "command",
             "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/guard.sh"
+          },
+          {
+            "type": "command",
+            "command": "[ -z \"$TOSHI_GUEST\" ] || \"${TOSHI_NODE:-node}\" \"$CLAUDE_PROJECT_DIR\"/.claude/hooks/guest-read.js"
           }
         ]
       }
@@ -35,6 +39,17 @@
           {
             "type": "command",
             "command": "\"${TOSHI_NODE:-node}\" \"$CLAUDE_PROJECT_DIR\"/.claude/hooks/elicit.js"
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "mcp__.*search_files",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "[ -z \"$TOSHI_GUEST\" ] || \"${TOSHI_NODE:-node}\" \"$CLAUDE_PROJECT_DIR\"/.claude/hooks/guest-read.js"
           }
         ]
       }

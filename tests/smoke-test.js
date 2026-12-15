@@ -267,6 +267,16 @@ const fails = []; const check = (ok, what) => { console.log((ok ? '  ✓ ' : '  
       await p.evaluate(() => fetch('/api/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ agent: 'mr-c', message: 'whoistest m' }) }).then(r => r.text()));
       const m1 = await p.evaluate(() => fetch('/api/chat?agent=mr-c').then(r => r.json()).then(d => d.messages.filter(m => m.who === 'bot').pop().text));
       check(g1 === 'who guest' && k1 === 'who kapil' && m1 === 'who nobody', 'Shared bot: guest message marked GUEST, Kapil\'s marked KAPIL (owner); bots without guests unchanged'); }
+    // v3.10 rev T: guest read-only Google connectors, locked to the folders / files Kapil listed
+    { const st = await p.evaluate(() => fetch('/api/settings').then(r => r.json())); const gid = (st.guests || []).find(g => g.name === 'Ritvik').id;
+      const sv = await p.evaluate(id => fetch('/api/settings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'guestReads', id, tools: ['drive', 'sheets', 'evil'], links: 'https://drive.google.com/drive/folders/1hsYZPK07Fk--DIgs_QvL6UseMS_y6vfw\nhttps://docs.google.com/spreadsheets/d/1oMrurD5MId5L-CvtCdJlIEmVxD08KkdTrB6KqsI0YrI/edit' }) }).then(r => r.json()), gid);
+      await gp.evaluate(() => fetch('/api/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ agent: 'linkedin-desk', message: 'guestreadtest' }) }).then(r => r.text()));
+      const gr = await p.evaluate(() => fetch('/api/chat?agent=linkedin-desk').then(r => r.json()).then(d => d.messages.filter(m => m.who === 'bot').pop().text));
+      await p.evaluate(() => fetch('/api/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ agent: 'linkedin-desk', message: 'guestreadtest' }) }).then(r => r.text()));
+      const kr = await p.evaluate(() => fetch('/api/chat?agent=linkedin-desk').then(r => r.json()).then(d => d.messages.filter(m => m.who === 'bot').pop().text));
+      const bad = await p.evaluate(id => fetch('/api/settings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'guestReads', id, tools: ['drive'], links: 'hello' }) }).then(r => r.status), gid);
+      check(sv.ok && gr === 'gr 1|drive sheets|1hsYZPK07Fk--DIgs_QvL6UseMS_y6vfw 1oMrurD5MId5L-CvtCdJlIEmVxD08KkdTrB6KqsI0YrI' && kr === 'gr ||' && bad === 400, 'Guest read access: guest run gets only the ticked read connectors + listed folder ids; Kapil runs unaffected; no link = refused');
+      await p.evaluate(id => fetch('/api/settings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'guestReads', id, tools: [], links: '' }) }), gid); }
     // v2.9 rev E: the guest sees live progress of a task Kapil started
     p.evaluate(() => fetch('/api/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ agent: 'linkedin-desk', message: 'slowprogress' }) }).then(r => r.text()));
     await gp.waitForTimeout(5500);
