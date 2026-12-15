@@ -13,7 +13,7 @@
 <meta name="theme-color" content="#16202f">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&family=Manrope:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap">
 <style>
-/* Toshi Bot Chat App v3.10 rev T (15-12-2026). Same look as the approved mock. */
+/* Toshi Bot Chat App v3.10 rev U (15-12-2026). Same look as the approved mock. */
 :root{
   --bg:#eef1f6; --surface:#ffffff; --surface-2:#f4f6fa; --line:#d9deea;
   --fg:#16202f; --muted:#5d6a80; --accent:#e58a1f; --accent-ink:#ffffff;
@@ -316,6 +316,7 @@ label:has(> input[type=checkbox]:checked){color:var(--fg)}
 #backBtn,#moreBtn{display:none}
 .hbtn{border:1px solid var(--line);background:var(--surface);border-radius:50%;width:32px;height:32px;display:grid;place-items:center;font-size:15px;cursor:pointer;flex:none;padding:0}
 @media (prefers-reduced-motion:reduce){*{animation:none!important}}
+.revbtn{margin-left:auto;font-size:12px;padding:3px 8px}.revcard{border-radius:10px;padding:8px 10px;margin:6px 0;border:1px solid var(--line,#ccc)}.revcard.rfail{background:#c0392b18;border-color:#c0392b66}.revcard.rpass{background:#1a7f3718;border-color:#1a7f3766}.revcard .revn{font-size:13px;margin:2px 0 6px}
 </style>
 <style id="layout38">
 /* ---------- v3.8 rev A: Mac = Design B (one thin header line, hides while reading); phone = Design A (bot list screen + full-screen chat) ---------- */
@@ -903,7 +904,7 @@ async function loadChat(pre) {
     const e = el('div', 'empty'); e.append(el('b', null, 'Namaste Kapil ji'), el('span', null, 'Type, speak 🎤, paste or attach 📎. Bots send when you ask (auto-send); deletes still wait for your Haan.'));
     m.append(e);
   }
-  d.messages.forEach((x, i) => addMsg(x.who, x.text, x.at, { idx: i, vote: x.vote, by: x.by, side: x.side, steps: x.steps, dur: x.dur }));
+  d.messages.forEach((x, i) => addMsg(x.who, x.text, x.at, { idx: i, vote: x.vote, by: x.by, side: x.side, review: x.review, steps: x.steps, dur: x.dur }));
   if (d.pending && d.pending.length) addApproval(d.pending);
   $('allowList').textContent = d.allow.length ? d.allow.map(label).join(', ') : 'None yet';
   if (serverBusy && d.live) { for (const t of d.live.texts || []) { const b = bubble('bot', t); b.classList.add('livep'); m.append(b); } } // v2.9 rev E: live progress for everyone
@@ -951,7 +952,8 @@ function addMsg(who, text, at, meta = {}) {
     const prev = [...$('msgs').querySelectorAll('.m.me')].pop();
     if (prev && prev.dataset.full) { const rb = el('button', 'redo', '↻ Dobara chalao'); rb.type = 'button'; rb.onclick = () => { rb.disabled = true; let t = prev.dataset.full; if (/^(⏰|📨)/.test(t)) t = t.split('\n').slice(1).join('\n'); send(t.trim()); }; d.append(rb); }
   }
-  if (meta.side) { d.classList.add('par'); d.prepend(el('span', 'sidetag', who === 'me' ? '⚡ Parallel' : '⚡ Parallel answer')); } // v3.1
+  if (meta.side) { d.classList.add('par'); d.prepend(el('span', 'sidetag', meta.review ? (who === 'me' ? '🔍 ISA review asked' : '🔍 ISA review') : who === 'me' ? '⚡ Parallel' : '⚡ Parallel answer')); } // v3.1 (v3.10 rev U: review)
+  if (who === 'bot' && meta.review) { const rc = reviewCard(text, meta.review); if (rc) d.insertBefore(rc, d.querySelector('.txt')); }
   if (who === 'me') d.dataset.full = text;
   if (who === 'me' && !GUEST && meta.idx !== undefined && !/^(⏰|📨|👁|✅|➕)/.test(text)) { // v3.2 📌 pin this instruction as a must-follow rule
     const pb = el('button', 'pinrule', '📌'); pb.type = 'button'; pb.title = 'Pin as a must-follow rule for this bot';
@@ -1240,18 +1242,18 @@ function dupAsk(text, go) {
   $('dupNo').onclick = () => { $('dupBox').hidden = true; back(); };
 }
 // ---------- v3.1 ⚡ parallel question and ➕ add to the running task ----------
-async function sendParallel(text) {
+async function sendParallel(text, rv) { // v3.10 rev U: rv = file path → 🔍 ISA review run
   if (!text) return; const agent = cur; forceBottom = true;
-  addMsg('me', text, null, { side: true });
-  const wait = el('div', 'tool', '⚡ Parallel copy is answering… (main task keeps running)'); $('msgs').append(wait); scroll();
+  addMsg('me', text, null, { side: true, review: rv });
+  const wait = el('div', 'tool', rv ? '🔍 ISA reviewer is checking (fresh eyes, a few minutes)…' : '⚡ Parallel copy is answering… (main task keeps running)'); $('msgs').append(wait); scroll();
   try {
-    const r = await fetch('/api/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ agent, message: text, tone, mode: 'parallel' }) });
+    const r = await fetch('/api/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(rv ? { agent, mode: 'review', path: rv } : { agent, message: text, tone, mode: 'parallel' }) });
     if (!r.ok) { const e = await r.json().catch(() => ({})); throw new Error(e.error || 'Parallel failed'); }
     const reader = r.body.getReader(), dec = new TextDecoder(); let buf = '';
     for (;;) { const { value, done } = await reader.read(); if (done) break; buf += dec.decode(value, { stream: true }); let i;
       while ((i = buf.indexOf('\n')) >= 0) { const line = buf.slice(0, i); buf = buf.slice(i + 1); if (!line.trim()) continue; const ev = JSON.parse(line);
         if (cur !== agent || !wait.isConnected) continue;
-        if (ev.t === 'text') { const b = bubble('bot', ev.v); b.classList.add('par'); b.prepend(el('span', 'sidetag', '⚡ Parallel answer')); $('msgs').insertBefore(b, wait); scroll(); }
+        if (ev.t === 'text' && !rv) { const b = bubble('bot', ev.v); b.classList.add('par'); b.prepend(el('span', 'sidetag', '⚡ Parallel answer')); $('msgs').insertBefore(b, wait); scroll(); }
         if (ev.t === 'tool') wait.textContent = '⚡ Parallel: using ' + ev.v + '…'; } }
   } catch (e) { if (cur === agent) $('msgs').append(el('div', 'err', e.message)); }
   wait.remove(); if (cur === agent && !busyAgents.has(agent)) loadChat().catch(() => {});
@@ -1561,7 +1563,22 @@ async function openFiles() {
   const a = agents.find(x => x.id === cur) || groups.find(g => g.id === cur); $('vName').textContent = '📁 Files · ' + (a ? a.name : cur); $('vDl').hidden = $('vNew').hidden = $('vShare').hidden = true; viewPath = '';
   const list = await (await fetch('/api/files?agent=' + encodeURIComponent(cur))).json().catch(() => []);
   body.replaceChildren(); if (!Array.isArray(list) || !list.length) { body.append(el('div', 'vnote', 'No files yet in this bot\'s iCloud folder.')); return; }
-  for (const f of list) { const r = el('div', 'frow'); const ext = f.name.split('.').pop().toLowerCase(); const dt = new Date(f.mtime); r.append(el('span', null, FICON(ext) + ' ' + f.name), el('small', null, String(dt.getDate()).padStart(2, '0') + '-' + String(dt.getMonth() + 1).padStart(2, '0') + ' ' + dt.toTimeString().slice(0, 5))); r.title = f.path; r.onclick = () => openViewer(f.path); body.append(r); }
+  for (const f of list) { const r = el('div', 'frow'); const ext = f.name.split('.').pop().toLowerCase(); const dt = new Date(f.mtime); r.append(el('span', null, FICON(ext) + ' ' + f.name), el('small', null, String(dt.getDate()).padStart(2, '0') + '-' + String(dt.getMonth() + 1).padStart(2, '0') + ' ' + dt.toTimeString().slice(0, 5))); r.title = f.path; r.onclick = () => openViewer(f.path); if (REV_EXT.test(f.name) && !/\/reviews\//.test(f.path)) r.append(reviewBtn(f.path)); body.append(r); }
+}
+// v3.10 rev U: 🔍 ISA review button on documents (on demand only)
+const REV_EXT = /\.(docx?|pdf|xlsx?|xlsm|pptx?|md|txt|csv)$/i;
+function reviewBtn(p) { const b = el('button', 'btn revbtn', '🔍 ISA review'); b.type = 'button'; b.title = 'Independent ISA-style check of this document (fresh session)';
+  b.onclick = ev => { ev.stopPropagation(); if (!confirm('ISA review chalayein?\n' + p.split('/').pop())) return; $('viewer').hidden = true; sendParallel('🔍 ISA review: ' + p, p); }; return b; }
+function reviewCard(text, p) {
+  const m = /^VERDICT:\s*(PASS|FAIL)\s*\|\s*A:\s*(\d+)\s*B:\s*(\d+)\s*C:\s*(\d+)/i.exec(String(text).trim()); if (!m) return null;
+  const pass = m[1].toUpperCase() === 'PASS', c = el('div', 'revcard ' + (pass ? 'rpass' : 'rfail'));
+  c.append(el('b', null, (pass ? '✅ PASS' : '❌ FAIL — not ready for ISA') + ' · ' + p.split('/').pop()), el('div', 'revn', 'Class A: ' + m[2] + ' · Class B: ' + m[3] + ' · Class C: ' + m[4]));
+  const rf = (/(icloud\/\S+\/reviews\/\S+?\.md)/.exec(text) || [])[1] || '';
+  const bt = el('div', 'btns');
+  if (!pass) { const fx = el('button', 'btn pri', '🔁 Fixes bot ko bhejo'); fx.type = 'button'; fx.onclick = () => { fx.disabled = true; send('ISA review ke findings theek karo: ' + p + (rf ? ' (review report: ' + rf + ')' : '') + '. Har Class A aur B finding fix karo; purana version _superseded mein. Phir batao kya badla.'); }; bt.append(fx);
+    const ov = el('button', 'btn', '✋ Override'); ov.type = 'button'; ov.onclick = () => { const r = prompt('Override kyun? (reason, logged)'); if (!r || !r.trim()) return; post('/api/reviewnote', { agent: cur, path: p, reason: r.trim() }).then(() => loadChat()).catch(e => alertBox(e.message)); }; bt.append(ov); }
+  if (rf) { const o = el('button', 'btn', '📄 Full review'); o.type = 'button'; o.onclick = () => openViewer(rf); bt.append(o); }
+  c.append(bt); return c;
 }
 $('filesBtn').onclick = () => $('viewer').hidden ? openFiles() : ($('viewer').hidden = true);
 $('vList').onclick = openFiles; $('vX').onclick = () => { $('viewer').hidden = true; $('viewer').classList.remove('vfull'); $('vBody').replaceChildren(); };

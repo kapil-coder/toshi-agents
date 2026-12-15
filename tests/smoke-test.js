@@ -490,6 +490,17 @@ const fails = []; const check = (ok, what) => { console.log((ok ? '  ✓ ' : '  
     check(xp[0] === 200 && /text\/html/.test(xp[1]) && xp[2].includes('Rivanshi Hospitality') && xp[2].includes('Bina team') && xp[2].includes('15000') && xp[2].includes('30-11-2026'), 'Excel preview built in (text, number, date dd-mm-yyyy)');
     const pp = await p.evaluate(() => fetch('/api/file?agent=linkedin-desk&path=icloud/linkedin-desk/work/E6_vs_Nergeco.pptx&preview=1').then(async r => [r.status, r.headers.get('content-type'), await r.text()]));
     check(pp[0] === 200 && /text\/html/.test(pp[1]) && pp[2].includes('E6 vs Nergeco Labo5') && pp[2].includes('Opening speed 2.0 m/s') && pp[2].includes('color:#C01010') && pp[2].includes('Slide 1 / 1') && !/LibreOffice/.test(pp[2]), 'PowerPoint preview built in (no LibreOffice): slides, text, colour');
+    // v3.10 rev U: 🔍 ISA review on demand: fresh session (no --resume), verdict card, override logged
+    { const P = 'icloud/linkedin-desk/work/E6_vs_Nergeco.pptx';
+      const sidBefore = await p.evaluate(() => fetch('/api/chat?agent=linkedin-desk').then(r => r.json()).then(d => d.sessionId || ''));
+      const rs = await p.evaluate(P => fetch('/api/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ agent: 'linkedin-desk', mode: 'review', path: P }) }).then(r => r.text().then(t => [r.status, t])), P);
+      const rc = await p.evaluate(() => fetch('/api/chat?agent=linkedin-desk').then(r => r.json()));
+      const lastB = rc.messages.filter(m => m.who === 'bot').pop(), lastM = rc.messages.filter(m => m.who === 'me').pop();
+      const bad = await p.evaluate(() => fetch('/api/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ agent: 'linkedin-desk', mode: 'review', path: '../../etc/passwd' }) }).then(r => r.status));
+      const ov = await p.evaluate(P => fetch('/api/reviewnote', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ agent: 'linkedin-desk', path: P, reason: 'ISA ne verbally ok kiya' }) }).then(r => r.status), P);
+      const rc2 = await p.evaluate(() => fetch('/api/chat?agent=linkedin-desk').then(r => r.json()));
+      const card = await p.evaluate(() => { const c = reviewCard('VERDICT: FAIL | A:1 B:0 C:2\nicloud/x/reviews/a-review.md', 'icloud/x/a.docx'); return c ? c.className + '|' + c.textContent : ''; });
+      check(rs[0] === 200 && lastB && lastB.review === P && /^VERDICT: FAIL/.test(lastB.text) && lastM.review === P && (rc.sessionId || '') === sidBefore && bad === 400 && ov === 200 && /✋ ISA review override by Kapil: ISA ne verbally ok kiya/.test(rc2.messages.pop().text) && /rfail/.test(card) && /Class A: 1/.test(card) && /Fixes bot ko bhejo/.test(card), 'ISA review: on-demand fresh run, verdict card (FAIL, Class counts, fix / override / full review), main session untouched, bad path refused, override logged'); }
     // v3.8 rev E: a bare file name the bot wrote is found anywhere in iCloud (owner only)
     const fb = await p.evaluate(() => fetch('/api/file?agent=linkedin-desk&path=TRAC-PSD-RAMS-002_vE.pdf').then(r => r.status));
     const nf = await p.evaluate(() => fetch('/api/file?agent=linkedin-desk&path=nothing_here.pdf').then(async r => [r.status, r.headers.get('content-type')]));

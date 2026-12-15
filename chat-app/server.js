@@ -9,7 +9,7 @@ const path = require('path');
 const os = require('os');
 const { spawn, execFile } = require('child_process');
 
-const VERSION = 'v3.10 rev T';
+const VERSION = 'v3.10 rev U';
 const PORT = Number(process.env.PORT || 3737);
 const HOST = process.env.HOST || '127.0.0.1'; // local only; use Tailscale later for MacBook/iPhone
 const PROJECT = path.resolve(__dirname, '..');
@@ -94,7 +94,7 @@ async function guestGate(req, url, g) {
   if (M === 'GET' && ['/api/agents', '/api/groups', '/api/status', '/api/schedules', '/api/whoami'].includes(P)) return true;
   if (M === 'GET' && (P === '/api/chat' || P === '/api/avatar' || P === '/api/files' || P === '/api/file' || P === '/api/teamchat')) return ok(url.searchParams.get('agent') || ''); // v3.10 rev M teamchat // files: folder checked again in the handler
   if (M === 'POST' && P === '/api/upload') return ok(url.searchParams.get('agent') || '');
-  if (M === 'POST' && ['/api/chat', '/api/stop', '/api/queue', '/api/seen', '/api/feedback', '/api/teamchat'].includes(P)) { req._body = await readBody(req); return ok(String(req._body.agent || '')); }
+  if (M === 'POST' && ['/api/chat', '/api/stop', '/api/queue', '/api/seen', '/api/feedback', '/api/teamchat', '/api/reviewnote'].includes(P)) { req._body = await readBody(req); return ok(String(req._body.agent || '')); }
   return false;
 }
 
@@ -203,6 +203,11 @@ function toolLabel(name) {
 }
 
 // ---------- run claude ----------
+// v3.10 rev U: 🔍 ISA reviewer: an independent check of one document (fresh session, never sees how the author bot made it)
+function reviewNote(agent, rp) {
+  const dir = 'icloud/' + botDirName(agent), nm = path.basename(rp).replace(/\.[^.]+$/, '');
+  return '[🔍 ISA REVIEW MODE (v3.10 rev U). For this run you are an INDEPENDENT ISA reviewer (EN 50129 / EN 50126 / EN 50716, SIL 2), NOT the author. You have not seen how the document was made: judge only the document and the golden sources. Document: ' + rp + '. Read it fully (for .docx / .xlsx / .pptx extract the text with a tool or script). Golden sources: the rule book and project files in ' + dir + '/ (e.g. EN 50129 rule book v2.0, MDL, standards), and the NCR / comment tracker if you can read it. Check: 1 big picture: lifecycle phase (EN 50126-1), V-model place, which Safety Case part it serves; 2 independence (roles, org chart, signatures; designer ≠ verifier ≠ validator); 3 traceability (requirement → hazard → test, the IDs really exist); 4 golden sources (number, title, revision match the MDL; NCRs closed as agreed); 5 ripple (other documents that must change too); 6 old ISA / NCR comments repeating; 7 overreach (claims beyond SIL 2 or beyond what the standard asks); 8 form (template, approvals, glossary, references). Class A = the ISA would reject it; Class B = must fix before submit; Class C = minor. Never invent a finding: each one names the section / page and the rule or source. RULES: do NOT edit, move, rename or delete the document or any other file; never submit, send email / WhatsApp or change CRM. The ONLY file you may write is the review report ' + dir + '/reviews/' + nm + '-review-' + stamp().slice(0, 10).replace(/\//g, '-') + '.md (make the folder). REPLY FORMAT: the FIRST line exactly "VERDICT: PASS | A:<n> B:<n> C:<n>" or "VERDICT: FAIL | A:<n> B:<n> C:<n>" (FAIL when any Class A or B is open). Then the most important findings (max 8), one per line: "- A1 · <title> — <where> — <why: rule / source>". Then "Not checked: …" for anything you could not read. Last line: the full icloud/ path of the review report.]\n';
+}
 function runClaude(agent, message, opts, onEvent) {
   const chat = loadChat(agent);
   const args = ['-p', '--output-format', 'stream-json', '--verbose', '--permission-mode', 'default'];
@@ -213,7 +218,8 @@ function runClaude(agent, message, opts, onEvent) {
   let freshNote = '';
   // v2.3 rev B: a saved session that is not a real Claude session ID (e.g. test value "t1") is dropped, with recent context carried over
   const validSid = chat.sessionId && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(chat.sessionId);
-  if (opts.parallel) { // v3.1: a parallel copy forks the main session (or gets recent context) and never changes it
+  if (opts.review) { /* v3.10 rev U: ISA review = fresh session, no author chat (independence) */ }
+  else if (opts.parallel) { // v3.1: a parallel copy forks the main session (or gets recent context) and never changes it
     if (validSid) args.push('--resume', chat.sessionId, '--fork-session');
     else freshNote = 'Context (recent messages from this chat):\n' + chat.messages.slice(-7, -1).map(m => (m.who === 'me' ? 'Kapil: ' : 'You: ') + String(m.text).slice(0, 600)).join('\n') + '\n\nNew message:\n';
   }
@@ -251,7 +257,7 @@ function runClaude(agent, message, opts, onEvent) {
   args.push('--append-system-prompt', rulesTop + tone + ' Your name in the Toshi Bot app is "' + agentName(agent) + '" (agent id: ' + agent + ').' + ' Today is ' + stamp() + ' IST.' + groupNote + memNote + ' 🛡 SAFETY RULES v1.0 (Kapil, always): goal ≠ permission (normal route only; if blocked, stop and report, no workarounds); never exploit or test a bug / loophole (report it); never touch others\' records; irreversible actions (cancel, delete, payment, submit, overwrite) = draft first and wait for Kapil\'s GO (sends only when Kapil asked for them); stay in scope; report honestly; when in doubt stop and ask.' + ' QUIET: in a scheduled or watch run where nothing needs Kapil (already done today, nothing new, just a check), start the reply with "🔕" so his phone stays quiet; otherwise write normally (his phone shows your first lines).' + ' RUN FAILED: only if the MAIN task cannot be done (login wall, CAPTCHA, account warning, site or network down, missing access), stop and write one line "🔴 RUN-FAILED: <short reason> | <exact fix step for Kapil>" (Kapil logs in himself via 🔴 Live → 🖱 Control; never ask for passwords). If the main work is done and only a small side step failed (e.g. one reminder), do NOT use RUN-FAILED: add one line "⚠️ NOTE: <what was skipped and why>". NEEDS HAAN is NOT a failure: if a tool or command was blocked because it needs Kapil\'s permission (deploy, send, payment, a tool not allowed yet), never write RUN-FAILED for it; finish everything else, then write one line "🙏 HAAN-NEEDED: <the exact step YOU will do after his Haan> | tool: <exact tool name, e.g. mcp__claude_ai_Supabase__execute_sql>" and stop. The app shows Kapil a Haan card; his Haan continues only that step. Use HAAN-NEEDED only for a step you can do yourself after Haan (never for "Kapil pastes / runs it himself"). Never ask Kapil to paste SQL or commands when a connector can do it: call the tool and let the Haan card ask him. Google Calendar events / reminders are allowed for you without asking.' + ' AGENT FILES (v3.10 rev L): you cannot write .claude/agents/ yourself (Claude Code protects that folder, a Haan cannot open it). To change a bot\'s agent file, only when Kapil asks: write the COMPLETE new file (keep its --- name / description --- header) to icloud/' + botDirName(agent) + '/work/<bot-id>.agent-DRAFT.md, then add one line "🤖 AGENT-UPDATE: <bot-id> | <icloud/ path of the draft> | <short summary of what changes>". The app shows Kapil a Haan card and, on his Haan, the APP writes the file and keeps the old one in _superseded. Do not use HAAN-NEEDED or RUN-FAILED for this, and do not retry the write yourself.' + ' FILES: when you create or update a file Kapil should look at (HTML mock, PDF, Excel, Word, image), write its FULL path starting with icloud/ in your reply, never only the file name (e.g. icloud/' + botDirName(agent) + '/work/name.pdf). The app shows a Kholo button that opens it on his phone or laptop.');
   const guestNote = opts.guest ? '[Message from GUEST ' + opts.guest + ' (not Kapil). Help only with this bot\'s project work. For a guest never send email or WhatsApp, never change CRM/Zoho, never run schedules, never share other Toshi data. Anything like that: say Kapil must ask. If the guest asks to submit / upload a document to the ISA tracker or any outside portal: do NOT submit; prepare it (find the exact file in iCloud, name, revision, MDL number, fields to fill) and add one line "📤 SUBMIT-REQUEST: <short summary> | <exact instructions for the submit run, incl. full file path and what to fill>". Kapil approves it with one tap.' + (gReads ? ' READ ACCESS (Kapil, v3.10 rev T): you may READ (never write, share or delete) Google ' + gReads.tools.join(' / ') + ' only inside these Drive folders / files: ' + gReads.ids.join(', ') + '. Every Drive search query MUST start with \'' + gReads.ids[0] + '\' in ancestors and ( your terms ) (or another listed folder id). Open only files that such a search returned or that are listed. A file outside is blocked: say Kapil must share it.' : '') + (gApprove ? ' KAPIL HAS DECIDED (Settings, v3.4): ' + opts.guest + '\'s Haan COUNTS AS KAPIL\'S HAAN for document changes in this bot\'s project (edit / create documents, mocks, PDFs, registers in this bot\'s folder; old files go to _superseded, never delete). This overrides any rule that says Kapil must approve a document change. Still Kapil only: submit to ISA tracker / outside portals, email / WhatsApp, CRM / Zoho, schedules, deletes, rules and memory. After you finish a change ' + opts.guest + ' approved, add one line "👥 GUEST-APPROVED: <short summary> | <full icloud/ paths of new or changed files> | <full icloud/ paths of the old versions in _superseded>".' : '') + ']\n' : '';
   const ownerNote = !opts.guest && teamPeople(agent).length ? '[Message from KAPIL himself (the owner, NOT a guest). Full Kapil permissions and connectors. Any earlier "[Message from GUEST …]" limits in this chat do NOT apply to this message.]\n' : ''; // v3.10 rev N: shared bot: the bot must never take Kapil for the guest
-  const parNote = opts.parallel && /^\[↩ Reply to your earlier message:/.test(message) ? '[↩ REPLY from Kapil to one of your earlier messages (quoted) while your main task in this chat runs in another copy. Do what he asks in this reply as a separate small task; do not edit, move or overwrite files the main task is changing.]\n' : opts.parallel ? '[⚡ PARALLEL question while your main task in this chat is still running in another copy. Answer it directly and briefly. Prefer reading; do not edit, move or overwrite files the main task may be changing; if a change is needed, say so and let Kapil decide.]\n' : '';
+  const parNote = opts.review ? reviewNote(agent, opts.review) : opts.parallel && /^\[↩ Reply to your earlier message:/.test(message) ? '[↩ REPLY from Kapil to one of your earlier messages (quoted) while your main task in this chat runs in another copy. Do what he asks in this reply as a separate small task; do not edit, move or overwrite files the main task is changing.]\n' : opts.parallel ? '[⚡ PARALLEL question while your main task in this chat is still running in another copy. Answer it directly and briefly. Prefer reading; do not edit, move or overwrite files the main task may be changing; if a change is needed, say so and let Kapil decide.]\n' : '';
   args.push('--', freshNote + guestNote + ownerNote + parNote + message + (rules ? '\n\n[📌 Reminder, follow your pinned rules:\n' + rules + ']' : ''));
 
   // Tools Kapil approved with Haan for this run: the guard hook allows exactly these
@@ -302,7 +308,7 @@ function runClaude(agent, message, opts, onEvent) {
     if (opts.parallel) { // v3.1: save the side answer; leave the main session, Haan cards and queue alone
       sideRuns.delete(sideKey);
       const pc = loadChat(agent);
-      pc.messages.push({ who: 'bot', side: true, text: finalText.length ? finalText.join('\n\n') : denials.length ? '⚠️ The parallel copy needed your Haan for ' + denials.map(d => d.label).join(', ') + '. Send it normally (or Queue) so the card can show.' : '⚠️ Parallel answer failed' + (errText ? ': ' + errText.trim().split('\n').slice(-2).join(' ').slice(-300) : '.'), at: stamp() });
+      pc.messages.push({ who: 'bot', side: true, ...(opts.review ? { review: opts.review } : {}), text: finalText.length ? finalText.join('\n\n') : denials.length ? '⚠️ The parallel copy needed your Haan for ' + denials.map(d => d.label).join(', ') + '. Send it normally (or Queue) so the card can show.' : '⚠️ Parallel answer failed' + (errText ? ': ' + errText.trim().split('\n').slice(-2).join(' ').slice(-300) : '.'), at: stamp() });
       saveChat(agent, pc); onEvent({ t: 'done' }); return;
     }
     running.delete(agent); if (liveRuns.get(agent) === live) liveRuns.delete(agent);
@@ -953,7 +959,7 @@ function startRun(agent, text, opts, onEvent, meta = {}) {
   if (opts.always && Array.isArray(opts.allowOnce)) {
     const st = getSettings(); st.allowAll = [...new Set([...(st.allowAll || []), ...opts.allowOnce.filter(t => !SEND_RE.test(t))])]; writeJSON(SETTINGS_FILE, st);
   }
-  c.messages.push({ who: 'me', text: meta.label ? meta.label + '\n' + text : text, at: stamp(), ...(opts.guest ? { by: opts.guest } : {}), ...(opts.parallel ? { side: true } : {}) }); if (!opts.parallel) delete c.pending; if (meta.handoff) c.unread = true; saveChat(agent, c);
+  c.messages.push({ who: 'me', text: meta.label ? meta.label + '\n' + text : text, at: stamp(), ...(opts.guest ? { by: opts.guest } : {}), ...(opts.parallel ? { side: true } : {}), ...(opts.review ? { review: opts.review } : {}) }); if (!opts.parallel) delete c.pending; if (meta.handoff) c.unread = true; saveChat(agent, c);
   const what = meta.watch ? 'Watch check' : meta.handoff ? 'Task from ' + meta.from : 'Scheduled task ' + meta.time;
   opts.meta = meta; // v3.7: RUN-FAILED lines know which schedule / time they belong to
   opts.kind = meta.handoff ? 'handoff' : String(meta.time || '').startsWith('team') ? 'team' : (meta.watch || /^👁/.test(meta.label || '')) ? 'watch' : meta.scheduled ? 'schedule' : 'chat';
@@ -1916,6 +1922,14 @@ const server = http.createServer(async (req, res) => {
       const qb = await readBody(req); if (G) qb.by = G.name; const r = queueAction(qb);
       return json(res, r.code, r.error ? { error: r.error } : { ok: true, queue: r.queue });
     }
+    if (req.method === 'POST' && url.pathname === '/api/reviewnote') { // v3.10 rev U: ✋ override of an ISA review FAIL (Kapil or his guest), with a reason, logged
+      const b = req._body || await readBody(req); if (!validAgent(b.agent)) return json(res, 404, { error: 'Unknown agent' });
+      const reason = String(b.reason || '').replace(/[\r\n]+/g, ' ').trim().slice(0, 500), rp = String(b.path || '').slice(0, 400); if (!reason) return json(res, 400, { error: 'Write a reason.' });
+      const who = G ? G.name : 'Kapil', c = loadChat(b.agent); c.messages.push({ who: 'bot', side: true, text: '✋ ISA review override by ' + who + ': ' + reason + (rp ? '\n' + rp : ''), at: stamp() }); saveChat(b.agent, c);
+      try { const d = path.join(ICLOUD, botDirName(b.agent), 'reviews'); fs.mkdirSync(d, { recursive: true }); fs.appendFileSync(path.join(d, 'overrides.jsonl'), JSON.stringify({ at: stamp(), by: who, path: rp, reason }) + '\n'); } catch (_) {}
+      if (G) notify('✋ ' + who + ' overrode an ISA review FAIL (' + agentName(b.agent) + ')', reason.slice(0, 140));
+      return json(res, 200, { ok: true });
+    }
     if (req.method === 'POST' && url.pathname === '/api/chat') {
       const b = await readBody(req);
       if (!validAgent(b.agent)) return json(res, 404, { error: 'Unknown agent' });
@@ -1925,6 +1939,14 @@ const server = http.createServer(async (req, res) => {
         const c = loadChat(b.agent); c.queue = Array.isArray(c.queue) ? c.queue : [];
         c.queue.unshift({ id: Date.now().toString(36), text: t, tone: b.tone === 'fun' ? 'fun' : 'pro', at: stamp(), by: G ? G.name : '', steer: true }); saveChat(b.agent, c);
         stopChild(running.get(b.agent)); return json(res, 200, { ok: true });
+      }
+      if (b.mode === 'review') { // v3.10 rev U: 🔍 ISA review of one file of this bot (Kapil or his guest), on demand
+        const rp = String(b.path || ''); const files = listBotFiles(b.agent).filter(f => !G || f.path.startsWith('icloud/'));
+        if (!files.some(f => f.path === rp) || !/\.(docx?|pdf|xlsx?|xlsm|pptx?|md|txt|csv)$/i.test(rp)) return json(res, 400, { error: 'Pick a document of this bot (Word, PDF, Excel, PowerPoint, md).' });
+        if ([...sideRuns.keys()].filter(k => k.startsWith(b.agent + '::')).length >= 2) return json(res, 409, { error: 'Two side runs are already running for this bot. Wait a moment.' });
+        res.writeHead(200, { 'Content-Type': 'application/x-ndjson', 'Cache-Control': 'no-cache' });
+        startRun(b.agent, '🔍 ISA review: ' + rp, { tone: 'pro', allowOnce: [], always: false, parallel: true, review: rp, ...(G ? { guest: G.name } : {}) }, ev => { if (res.writableEnded) return; res.write(JSON.stringify(ev) + '\n'); if (ev.t === 'done') setTimeout(() => res.end(), 50); });
+        return;
       }
       if (b.mode === 'parallel') {
         if ([...sideRuns.keys()].filter(k => k.startsWith(b.agent + '::')).length >= 2) return json(res, 409, { error: 'Two parallel answers are already running for this bot. Wait a moment.' });
