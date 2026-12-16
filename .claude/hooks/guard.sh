@@ -1,5 +1,7 @@
 #!/bin/bash
-# Toshi Bot guard hook v0.8 rev B (13-12-2026)
+# Toshi Bot guard hook v0.9 (16-12-2026)
+# v0.9 (Kapil 16-12-2026): Netlify deploy-site of an EXISTING site runs without a card for the bots Kapil ticked (TOSHI_NETLIFY_DEPLOY=1,
+#       never for guests). New site, env vars, names, forms, access, team: the normal Haan card as before.
 # v0.8 rev B (Kapil 13-12-2026): Supabase create_project moved from blocked to "Haan every time".
 # v0.8: Supabase (Prabhu CRM database): reading (SELECT, list, logs) allowed; SQL that changes data, migrations, edge-function deploys and secrets
 #       need Kapil's Haan EVERY time (an earlier "always allow" does not count); pause / restore / branch delete-reset-merge are blocked.
@@ -56,6 +58,15 @@ case "$t" in
   *zoho*)
     if printf '%s' "$t" | grep -Eq 'create|update|delete|upsert|convert|post|add|delink|insert|remove|merge'; then
       decide deny "Toshi rule book: Zoho CRM is read-only (use ToshiCrm). Blocked: $tool"
+    fi
+    ;;
+esac
+
+# 1d. Netlify (v0.9): deploy of an existing site (siteId given) = allowed for ticked bots; everything else = normal card
+case "$t" in
+  *netlify*__netlify-deploy-services-updater)
+    if [ "$TOSHI_NETLIFY_DEPLOY" = "1" ] && printf '%s' "$input" | grep -Eq '"operation"[[:space:]]*:[[:space:]]*"deploy-site"' && printf '%s' "$input" | grep -Eq '"siteId"[[:space:]]*:[[:space:]]*"[A-Za-z0-9-]{6,}"'; then
+      decide allow "Netlify deploy allowed for this bot (Kapil 16-12-2026): $tool"
     fi
     ;;
 esac

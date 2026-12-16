@@ -73,7 +73,7 @@ fs.writeFileSync(path.join(tmp, 'icloud', 'app-settings.json'), JSON.stringify(f
 }
 const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'toshi-bin-')); fs.copyFileSync(path.join(ROOT, 'tests', 'fake-claude.sh'), path.join(bin, 'claude')); fs.chmodSync(path.join(bin, 'claude'), 0o755);
 const PORT = 3990 + Math.floor(Math.random() * 9);
-const srv = spawn('node', ['chat-app/server.js'], { cwd: tmp, env: { ...process.env, PORT: String(PORT), PATH: bin + ':' + process.env.PATH, HOME: tmp, TOSHI_WATCH_MS: '2000', TOSHI_UPTIME_MS: '2000', TOSHI_RETRY_MS: '1000', TOSHI_RESUME_MS: '1500', TOSHI_TEST_LOGIN: 'kapil@test.in', TOSHI_NET_PROBE: 'http://127.0.0.1:' + PORT + '/manifest.json' } });
+const srv = spawn('node', ['chat-app/server.js'], { cwd: tmp, env: { ...process.env, PORT: String(PORT), PATH: bin + ':' + process.env.PATH, HOME: tmp, TOSHI_WATCH_MS: '2000', TOSHI_UPTIME_MS: '2000', TOSHI_RETRY_MS: '1000', TOSHI_RESUME_MS: '1500', TOSHI_TEST_LOGIN: 'kapil@test.in', TOSHI_NET_PROBE: 'http://127.0.0.1:' + PORT + '/manifest.json', TOSHI_GLOOK_MS: '1', TOSHI_DEPLOY_CHECK_MS: '300' } });
 let srvErr = ''; srv.stderr.on('data', d => srvErr += d);
 const fails = []; const check = (ok, what) => { console.log((ok ? '  ✓ ' : '  ✗ ') + what); if (!ok) fails.push(what); };
 { // v3.8 rev D: the Update app safety check of OLD versions reads the FIRST <script> only: it must be the main page script
@@ -306,6 +306,33 @@ const fails = []; const check = (ok, what) => { console.log((ok ? '  ✓ ' : '  
     check(ga && ga.by === 'Ritvik' && ga.status === 'checked' && ga.files.includes('mock.html'), 'Kapil 👍 marks the guest-approved change checked');
     await p.evaluate(id => fetch('/api/settings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'guestApprove', id }) }), gid);
     await p.evaluate(() => selectChat('mr-c')); await p.waitForTimeout(600);
+    // v3.10 rev W: guest push: the guest's own phone gets their task, Kapil's task on their bot; never Kapil's alerts; Kapil's phone list stays his
+    { const crypto = require('crypto'), http = require('http'), PUSH = require(path.join(ROOT, 'chat-app', 'push.js'));
+      const ua = crypto.createECDH('prime256v1'); ua.generateKeys(); const auth = PUSH.b64u(crypto.randomBytes(16)); const got = [];
+      const rcv = http.createServer((q, r) => { const ch = []; q.on('data', c => ch.push(c)); q.on('end', () => { got.push(Buffer.concat(ch)); r.writeHead(201); r.end(); }); });
+      await new Promise(r => rcv.listen(0, r)); const ep = 'http://localhost:' + rcv.address().port + '/gpush';
+      const dec = i => { try { return JSON.parse(PUSH.decryptForTest(ua.getPrivateKey(), auth, got[i])); } catch { return null; } };
+      const sr = await gp.evaluate(b => fetch('/api/push/subscribe', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b) }).then(r => r.json()), { sub: { endpoint: ep, keys: { p256dh: PUSH.b64u(ua.getPublicKey()), auth } }, device: 'Ritvik phone' });
+      const ownerDev = await p.evaluate(() => fetch('/api/push/key').then(r => r.json()).then(d => d.devices.map(x => x.device)));
+      const n0 = got.length; await p.evaluate(() => fetch('/api/push/test', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })); await p.waitForTimeout(800); const ownerLeak = got.length !== n0;
+      await gp.evaluate(() => fetch('/api/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ agent: 'linkedin-desk', message: 'guest push check' }) }).then(r => r.text())); await p.waitForTimeout(1200);
+      const g1 = dec(got.length - 1);
+      await p.evaluate(() => fetch('/api/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ agent: 'linkedin-desk', message: 'owner push check' }) }).then(r => r.text())); await p.waitForTimeout(1200);
+      const g2 = dec(got.length - 1);
+      const botOff = await gp.evaluate(() => fetch('/api/push/bot', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: 'linkedin-desk', off: true }) }).then(r => r.status));
+      const gcount = await p.evaluate(() => fetch('/api/settings').then(r => r.json()).then(s => (s.gPush || {}).Ritvik));
+      check(sr.ok && sr.devices === 1 && !ownerDev.includes('Ritvik phone') && !ownerLeak && g1 && /done ✅$/.test(g1.title) && g1.body && g2 && /Kapil ka kaam done/.test(g2.title) && /owner push check/.test(g2.body) && botOff === 403 && gcount === 1, "Guest push: guest's phone gets their task + Kapil's task on their bot; Kapil's alerts / device list stay his; guest cannot change Kapil's push settings");
+      await gp.evaluate(e => fetch('/api/push/unsubscribe', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ endpoint: e }) }), ep); rcv.close(); }
+    // v3.10 rev X: Netlify deploy without a card only for ticked bots (never a guest run); every deploy logged
+    { await p.evaluate(() => fetch('/api/settings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'netlify', bots: ['linkedin-desk'], sites: 'https://toshicrm.netlify.app/\nhttp://evil.local/' }) }));
+      const st = await p.evaluate(() => fetch('/api/settings').then(r => r.json()));
+      const last = () => p.evaluate(() => fetch('/api/chat?agent=linkedin-desk').then(r => r.json()).then(d => d.messages.filter(m => m.who === 'bot').pop().text));
+      await p.evaluate(() => fetch('/api/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ agent: 'linkedin-desk', message: 'nlenvtest' }) }).then(r => r.text())); const k = await last();
+      await gp.evaluate(() => fetch('/api/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ agent: 'linkedin-desk', message: 'nlenvtest' }) }).then(r => r.text())); const g = await last();
+      await p.evaluate(() => fetch('/api/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ agent: 'linkedin-desk', message: 'deploytest' }) }).then(r => r.text()));
+      const sends = await p.evaluate(() => fetch('/api/sends').then(r => r.json()));
+      check(k === 'nl [1]' && g === 'nl []' && st.netlifyBotsView.join() === 'linkedin-desk' && st.netlifySitesView.join() === 'https://toshicrm.netlify.app/' && sends.some(x => x.tool === '🚀 Netlify deploy' && x.to === 'site-abc123'), 'Netlify: deploy allowed only for ticked bots (not in a guest run), sites list https only, every deploy logged');
+      await p.evaluate(() => fetch('/api/settings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'netlify', bots: [], sites: '' }) })); }
     await gctx.close();
     // v3.4 uptime watch
     await p.evaluate(port => fetch('/api/settings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'uptime', on: true, sites: 'App | http://localhost:' + port + '/\nDead | http://localhost:1/' }) }), PORT);

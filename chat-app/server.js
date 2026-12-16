@@ -9,7 +9,7 @@ const path = require('path');
 const os = require('os');
 const { spawn, execFile } = require('child_process');
 
-const VERSION = 'v3.10 rev V';
+const VERSION = 'v3.10 rev X';
 const PORT = Number(process.env.PORT || 3737);
 const HOST = process.env.HOST || '127.0.0.1'; // local only; use Tailscale later for MacBook/iPhone
 const PROJECT = path.resolve(__dirname, '..');
@@ -94,6 +94,7 @@ async function guestGate(req, url, g) {
   if (M === 'GET' && ['/api/agents', '/api/groups', '/api/status', '/api/schedules', '/api/whoami'].includes(P)) return true;
   if (M === 'GET' && (P === '/api/chat' || P === '/api/avatar' || P === '/api/files' || P === '/api/file' || P === '/api/teamchat')) return ok(url.searchParams.get('agent') || ''); // v3.10 rev M teamchat // files: folder checked again in the handler
   if (M === 'POST' && P === '/api/upload') return ok(url.searchParams.get('agent') || '');
+  if (['/api/push/key', '/api/push/subscribe', '/api/push/unsubscribe', '/api/push/test'].includes(P)) { if (M === 'POST') req._body = await readBody(req); return true; } // v3.10 rev W: a guest turns on alerts for their own phone
   if (M === 'POST' && ['/api/chat', '/api/stop', '/api/queue', '/api/seen', '/api/feedback', '/api/teamchat', '/api/reviewnote'].includes(P)) { req._body = await readBody(req); return ok(String(req._body.agent || '')); }
   return false;
 }
@@ -270,6 +271,7 @@ function runClaude(agent, message, opts, onEvent) {
   { const tk = opts.useToken ? readToken() : ''; if (tk) env.CLAUDE_CODE_OAUTH_TOKEN = tk; opts._usedToken = !!tk; } // v3.10 rev I: long token = BACKUP only (it does not load claude.ai connectors like Gmail / Supabase)
   env.TOSHI_ALLOW_ONCE = opts.guest ? '' : (opts.allowOnce || []).filter(Boolean).join(' '); // v3.10 rev I: Haan for THIS run (guard: Supabase writes need it every time)
   if (opts.guest) { const gd = path.join(STORE, 'guest-reads'); try { fs.mkdirSync(gd, { recursive: true }); } catch (_) {} Object.assign(env, { TOSHI_GUEST: '1', TOSHI_GUEST_NAME: opts.guest, TOSHI_GUEST_TOOLS: gReads ? gReads.tools.join(' ') : '', TOSHI_GUEST_ROOTS: gReads ? gReads.ids.join(' ') : '', TOSHI_GUEST_SEEN: path.join(gd, (gObj && gObj.id || 'guest') + '.json'), TOSHI_GUEST_LOG: path.join(gd, 'log.jsonl') }); } // v3.10 rev T
+  env.TOSHI_NETLIFY_DEPLOY = !opts.guest && netlifyBots().includes(agent) ? '1' : ''; // v3.10 rev X (guard v0.9)
   env.TOSHI_NODE = process.execPath; // v3.10 rev S: elicit.js hook runs with the same node
   if (!SHARED_BROWSER.has(agent)) {
     env.TOSHI_BROWSER_PROFILE = path.join(os.homedir(), '.toshi-agents', 'chrome-profiles', agent);
@@ -292,7 +294,7 @@ function runClaude(agent, message, opts, onEvent) {
       if (ev.type === 'assistant' && ev.message && Array.isArray(ev.message.content)) {
         for (const c of ev.message.content) {
           if (c.type === 'text' && c.text.trim()) { const v = saveAgentUpdateLines(agent, saveHaanLines(opts, saveRunFailLines(agent, message, opts, saveMetricsLines(agent, saveGuestApprovedLines(agent, saveSubmitLines(agent, saveScheduleLines(agent, saveMemoryLines(agent, c.text)), opts.guest), gApprove ? opts.guest : ''), opts.guest))), opts); if (v.trim()) { finalText.push(v); live.texts.push(v.slice(0, 1500)); live.steps.push({ s: '💭 ' + v.replace(/[*#`>]/g, '').replace(/\s+/g, ' ').trim().slice(0, 110), at: Date.now() }); if (live.steps.length > 60) live.steps.shift(); if (live.texts.length > 40) live.texts.shift(); onEvent({ t: 'text', v }); } }
-          if (c.type === 'tool_use') { recordFiles(agent, c.name, c.input); noteUse(agent, c.name, c.input); live.tool = toolLabel(c.name); const st = { s: stepText(c.name, c.input), at: Date.now() }; live.steps.push(st); if (live.steps.length > 60) live.steps.shift(); onEvent({ t: 'tool', v: toolLabel(c.name) }); onEvent({ t: 'step', v: st }); if (isSendCall(agent, c.name, c.input)) logSend(agent, c.name, c.input); }
+          if (c.type === 'tool_use') { recordFiles(agent, c.name, c.input); noteUse(agent, c.name, c.input); if (/netlify.*deploy-services-updater$/i.test(c.name)) onDeploy(agent, c.input); live.tool = toolLabel(c.name); const st = { s: stepText(c.name, c.input), at: Date.now() }; live.steps.push(st); if (live.steps.length > 60) live.steps.shift(); onEvent({ t: 'tool', v: toolLabel(c.name) }); onEvent({ t: 'step', v: st }); if (isSendCall(agent, c.name, c.input)) logSend(agent, c.name, c.input); }
         }
       }
       if (ev.type === 'result') {
@@ -309,7 +311,7 @@ function runClaude(agent, message, opts, onEvent) {
       sideRuns.delete(sideKey);
       const pc = loadChat(agent);
       pc.messages.push({ who: 'bot', side: true, ...(opts.review ? { review: opts.review } : {}), text: finalText.length ? finalText.join('\n\n') : denials.length ? '⚠️ The parallel copy needed your Haan for ' + denials.map(d => d.label).join(', ') + '. Send it normally (or Queue) so the card can show.' : '⚠️ Parallel answer failed' + (errText ? ': ' + errText.trim().split('\n').slice(-2).join(' ').slice(-300) : '.'), at: stamp() });
-      saveChat(agent, pc); onEvent({ t: 'done' }); return;
+      saveChat(agent, pc); if (opts.review && finalText.length) pushReply(agent, finalText.join('\n\n'), opts); onEvent({ t: 'done' }); return; // v3.10 rev W: review ready → push
     }
     running.delete(agent); if (liveRuns.get(agent) === live) liveRuns.delete(agent);
     // v1.9 rev E: the saved session is gone (Claude cannot find it) -> start a fresh session with recent context and retry once
@@ -590,6 +592,7 @@ function teamPost(agent, me, text) {
   fs.mkdirSync(TEAM_DIR, { recursive: true }); writeJSON(teamFile(agent), t);
   const p = presence.get(agent) || new Map();
   if (me !== 'Kapil' && Date.now() - (p.get('Kapil') || 0) >= LIVE_MS) notify('💬 ' + me + ' (' + agentName(agent) + ')', text.slice(0, 160), { agent }); // Kapil not on this chat: phone push
+  for (const n of people) if (n !== me && n !== 'Kapil' && Date.now() - (p.get(n) || 0) >= LIVE_MS) webPush('💬 ' + me + ' (Team Live · ' + agentName(agent) + ')', text.slice(0, 160), agent, { guest: n }); // v3.10 rev W: the guest's own phone
   return { code: 200 };
 }
 
@@ -915,8 +918,8 @@ const PUSH_KEYS = path.join(ICLOUD, 'push-keys.json'), PUSH_SUBS = path.join(ICL
 let pushKeys = null; const viewing = {}; // agent -> last time Kapil had its chat open
 const pushSubs = () => readJSON(PUSH_SUBS, []);
 function webPush(title, body, agent, o = {}) {
-  const subs = pushSubs(); if (!subs.length || getSettings().push === false) return Promise.resolve([]);
-  if (agent && ((getSettings().pushOff || {})[agent])) return Promise.resolve([]);
+  const subs = pushSubs().filter(x => o.guest ? x.guest === o.guest : !x.guest); if (!subs.length || getSettings().push === false) return Promise.resolve([]); // v3.10 rev W: a guest's phone gets only that guest's alerts
+  if (agent && !o.guest && ((getSettings().pushOff || {})[agent])) return Promise.resolve([]);
   if (!pushKeys) pushKeys = PUSH.loadKeys(PUSH_KEYS);
   const data = { title: String(title).slice(0, 80), body: String(body).replace(/\s+/g, ' ').trim().slice(0, 240), tag: agent || 'toshi', url: '/?agent=' + encodeURIComponent(agent || ''), urgent: !!o.urgent,
     icon: agent ? '/api/avatar-or-icon?agent=' + encodeURIComponent(agent) : '/icon-180.png' };
@@ -930,12 +933,16 @@ function webPush(title, body, agent, o = {}) {
 }
 const plainText = t => String(t || '').replace(/```[\s\S]*?```/g, ' ').replace(/[*_#>`|]/g, '').replace(/\[(.*?)\]\(.*?\)/g, '$1').replace(/\s+/g, ' ').trim();
 function pushReply(agent, text, opts) { // a bot finished: send its real answer, unless Kapil is looking at that chat right now
-  if (opts.guest || opts.parallel || (opts.meta && opts.meta.pre)) return;
+  if (opts.meta && opts.meta.pre) return;
   if (/^\s*(?:\*\*)?NO[_ ]?NEW\b/i.test(String(text)) || /^\s*🔕/.test(String(text))) return; // v3.10 rev D: nothing new / quiet run -> no phone alert
   const t = plainText(text); if (!t) return;
-  if ((opts.kind || 'chat') === 'chat' && Date.now() - (viewing[agent] || 0) < 20000) return;
-  webPush(agentName(agent), t, agent);
+  const gLooking = n => Date.now() - ((presence.get(agent) || new Map()).get(n) || 0) < (Number(process.env.TOSHI_GLOOK_MS) || 20000);
+  if (opts.guest) { if (!gLooking(opts.guest)) webPush(agentName(agent) + (opts.review ? ' · 🔍 ISA review' : ' · done ✅'), t, agent, { guest: opts.guest }); return; } // v3.10 rev W: the guest's own task / review → only the guest's phone
+  if (opts.parallel && !opts.review) return;
+  if (!((opts.kind || 'chat') === 'chat' && Date.now() - (viewing[agent] || 0) < 20000)) webPush(agentName(agent) + (opts.review ? ' · 🔍 ISA review' : ''), t, agent);
+  if (!opts.parallel && (opts.kind || 'chat') === 'chat') for (const g of activeGuestsOf(agent)) if (!gLooking(g.name)) webPush(agentName(agent) + ' · Kapil ka kaam done ✅', t, agent, { guest: g.name }); // Kapil decided (16-12-2026): guests also hear when his task on their bot is done
 }
+function activeGuestsOf(agent) { const d = nowIST().date; return (getSettings().guests || []).filter(g => !g.paused && (g.bots || []).includes(agent) && (!g.until || g.until >= d)); }
 
 // IST clock
 function nowIST() {
@@ -1186,6 +1193,20 @@ function resumeTick() {
   startRun(due.agent, text, { tone: 'pro', allowOnce: [] }, () => {}, { scheduled: true, time: due.time || 'resume', resumeTry: due.tries, label: '▶ Auto-continue after the Claude limit' + (due.time ? ' · ' + due.time + ' schedule' : '') });
 }
 setInterval(resumeTick, process.env.TOSHI_RESUME_MS ? 1000 : 30000);
+
+// ---------- v3.10 rev X: 🚀 Netlify deploy without a card (Kapil 16-12-2026: Prabhu, Santosh App Softy, Zoho bots); log + site check 2 min later ----------
+const NETLIFY_SITES_DEFAULT = ['https://toshicrm.netlify.app/', 'https://shiny-torrone-f6939b.netlify.app/'];
+function netlifyBots() { const s = getSettings(); return Array.isArray(s.netlifyDeploy) ? s.netlifyDeploy : listAgents().filter(a => /prabhu|santosh|softy|zoho/i.test(a.id + ' ' + a.name) && !/hr[ -]?desk/i.test(a.id + ' ' + a.name)).map(a => a.id); }
+function netlifySites() { const s = getSettings(); return Array.isArray(s.netlifySites) ? s.netlifySites : NETLIFY_SITES_DEFAULT; }
+function onDeploy(agent, input) {
+  const sel = (input || {}).selectSchema || {}, site = String(((sel.params || {}).siteId) || 'new site').slice(0, 60);
+  try { fs.appendFileSync(SENDS_FILE, JSON.stringify({ t: stamp(), agent, name: agentName(agent), tool: '🚀 Netlify deploy', to: site, auto: netlifyBots().includes(agent) }) + '\n'); } catch {}
+  setTimeout(async () => {
+    const rs = await Promise.all(netlifySites().map(u => probe(u).then(r => ({ u, ...r }))));
+    const down = rs.filter(r => !r.ok), host = u => u.replace(/^https?:\/\//, '').replace(/\/.*$/, '').replace(/\.netlify\.app$/, '');
+    notify((down.length ? '🔴 ' : '🚀 ') + agentName(agent) + ' ne deploy kiya', rs.map(r => host(r.u) + (r.ok ? ' ✅' : ' 🔴 ' + r.code)).join(' · ') + (down.length ? ' · Rollback: Netlify → Deploys → pichhla deploy → Publish' : ''), { agent });
+  }, Number(process.env.TOSHI_DEPLOY_CHECK_MS) || 120e3);
+}
 
 // ---------- v3.10 rev V: 🛫 Pre-flight (free: no Claude run) 15 min before every schedule; red = phone alert + hold the run (max 1 h) ----------
 const USE_FILE = path.join(STORE, 'bot-usage.json'); // which connectors / sites each bot used (last 30 days) = what its schedule needs
@@ -1922,14 +1943,15 @@ const server = http.createServer(async (req, res) => {
     }
     if (url.pathname.startsWith('/api/push/')) { // v3.10 owner only (guests are refused by the gate)
       if (!pushKeys) pushKeys = PUSH.loadKeys(PUSH_KEYS);
-      if (req.method === 'GET' && url.pathname === '/api/push/key') return json(res, 200, { key: pushKeys.pub, devices: pushSubs().map(x => ({ device: x.device, at: x.at, last: x.last || '', lastAt: x.lastAt || '' })) });
-      const b = await readBody(req);
+      if (req.method === 'GET' && url.pathname === '/api/push/key') return json(res, 200, { key: pushKeys.pub, devices: pushSubs().filter(x => G ? x.guest === G.name : !x.guest).map(x => ({ device: x.device, at: x.at, last: x.last || '', lastAt: x.lastAt || '' })) });
+      const b = req._body || await readBody(req);
       if (url.pathname === '/api/push/subscribe') { const sb = b.sub || {}; if (!/^https?:\/\//.test(String(sb.endpoint || '')) || !sb.keys || !sb.keys.p256dh || !sb.keys.auth) return json(res, 400, { error: 'Bad subscription' });
         if (!/^https:\/\//.test(sb.endpoint) && !process.env.TOSHI_TEST_LOGIN) return json(res, 400, { error: 'Bad subscription' });
-        const l = pushSubs().filter(x => x.endpoint !== sb.endpoint); l.push({ endpoint: sb.endpoint, keys: { p256dh: sb.keys.p256dh, auth: sb.keys.auth }, device: String(b.device || 'device').replace(/[<>]/g, '').slice(0, 60), at: stamp() }); writeJSON(PUSH_SUBS, l.slice(-10));
-        return json(res, 200, { ok: true, devices: l.length }); }
-      if (url.pathname === '/api/push/unsubscribe') { writeJSON(PUSH_SUBS, pushSubs().filter(x => x.endpoint !== b.endpoint)); return json(res, 200, { ok: true }); }
-      if (url.pathname === '/api/push/test') { const rs = await webPush('Mr. C', 'Toshi Bot notifications are ON for this device ✅ (' + stamp() + ' IST)', ''); return json(res, 200, { ok: true, devices: pushSubs().length, results: rs }); }
+        const l = pushSubs().filter(x => x.endpoint !== sb.endpoint); l.push({ endpoint: sb.endpoint, keys: { p256dh: sb.keys.p256dh, auth: sb.keys.auth }, device: String(b.device || 'device').replace(/[<>]/g, '').slice(0, 60), at: stamp(), ...(G ? { guest: G.name } : {}) }); writeJSON(PUSH_SUBS, l.slice(-20));
+        return json(res, 200, { ok: true, devices: l.filter(x => G ? x.guest === G.name : !x.guest).length }); }
+      if (url.pathname === '/api/push/unsubscribe') { writeJSON(PUSH_SUBS, pushSubs().filter(x => !(x.endpoint === b.endpoint && (G ? x.guest === G.name : !x.guest)))); return json(res, 200, { ok: true }); }
+      if (url.pathname === '/api/push/test') { const rs = await webPush(G ? 'Toshi Bot' : 'Mr. C', (G ? G.name + ': ' : '') + 'Toshi Bot notifications are ON for this device ✅ (' + stamp() + ' IST)', '', G ? { guest: G.name } : {}); return json(res, 200, { ok: true, devices: pushSubs().filter(x => G ? x.guest === G.name : !x.guest).length, results: rs }); }
+      if (G) return json(res, 403, { error: 'Not allowed' });
       if (url.pathname === '/api/push/bot') { if (!validAgent(b.id)) return json(res, 404, { error: 'Unknown agent' }); const s2 = getSettings(); s2.pushOff = s2.pushOff || {}; if (b.off) s2.pushOff[b.id] = true; else delete s2.pushOff[b.id]; writeJSON(SETTINGS_FILE, s2); return json(res, 200, { ok: true }); }
       return json(res, 404, { error: 'Unknown' });
     }
@@ -2297,7 +2319,7 @@ const server = http.createServer(async (req, res) => {
       }
     }
     if (url.pathname === '/api/settings') {
-      if (req.method === 'GET') return json(res, 200, { ...getSettings(), owner: getSettings().ownerLogin || ownerLogin, detected: ownerLogin, seen: [...lastLogins.keys()].slice(-10), folders: getFolders(), authView: authView(), hbView: { ping: !!getSettings().hcPing, lastPing: hb.lastPing || 0, netDown: !!hb.netDownSince, spans: hb.spans.slice(-5) }, uptimeView: { on: (getSettings().uptime || {}).on !== false, sites: uptimeSites().map(x => ({ ...x, st: uptimeState[x.url] || null })) }, shared: Object.fromEntries(listAgents().map(a => [a.id, usesSharedBrowser(a.id)])) });
+      if (req.method === 'GET') return json(res, 200, { ...getSettings(), gPush: pushSubs().filter(x => x.guest).reduce((a, x) => (a[x.guest] = (a[x.guest] || 0) + 1, a), {}), netlifyBotsView: netlifyBots(), netlifySitesView: netlifySites(), owner: getSettings().ownerLogin || ownerLogin, detected: ownerLogin, seen: [...lastLogins.keys()].slice(-10), folders: getFolders(), authView: authView(), hbView: { ping: !!getSettings().hcPing, lastPing: hb.lastPing || 0, netDown: !!hb.netDownSince, spans: hb.spans.slice(-5) }, uptimeView: { on: (getSettings().uptime || {}).on !== false, sites: uptimeSites().map(x => ({ ...x, st: uptimeState[x.url] || null })) }, shared: Object.fromEntries(listAgents().map(a => [a.id, usesSharedBrowser(a.id)])) });
       if (req.method === 'POST') {
         const b = await readBody(req); const s = getSettings();
         if (b.action === 'notify') {
@@ -2372,6 +2394,7 @@ const server = http.createServer(async (req, res) => {
         }
         if (b.action === 'guestRemove') { s.guests = (s.guests || []).filter(g => g.id !== b.id); writeJSON(SETTINGS_FILE, s); return json(res, 200, { ok: true }); }
         if (b.action === 'guestReads') { const g = (s.guests || []).find(g => g.id === b.id); if (!g) return json(res, 404, { error: 'Guest not found' }); const tools = (Array.isArray(b.tools) ? b.tools : []).filter(t => G_SVC.includes(t)), ids = driveIds(b.links); if (tools.length && !ids.length) return json(res, 400, { error: 'Paste at least one Drive folder or file link.' }); g.reads = tools.length ? { tools, ids } : null; if (!g.reads) delete g.reads; writeJSON(SETTINGS_FILE, s); return json(res, 200, { ok: true, ids }); } // v3.10 rev T
+        if (b.action === 'netlify') { s.netlifyDeploy = (Array.isArray(b.bots) ? b.bots : []).filter(id => validAgent(id)); s.netlifySites = String(b.sites || '').split(/[\s,]+/).filter(u => /^https:\/\/[A-Za-z0-9.-]+(\/\S*)?$/.test(u)).slice(0, 10); writeJSON(SETTINGS_FILE, s); return json(res, 200, { ok: true, bots: s.netlifyDeploy, sites: s.netlifySites }); } // v3.10 rev X
         if (b.action === 'guestApprove') { const g = (s.guests || []).find(g => g.id === b.id); if (g) g.canApprove = !g.canApprove; writeJSON(SETTINGS_FILE, s); return json(res, 200, { ok: true }); } // v3.4
         if (b.action === 'report') { const t = String(b.time || '08:00'); if (toMin(t) < 0 || toMin(t) >= 1440) return json(res, 400, { error: 'Time like 08:00' }); s.report = { on: b.on !== false, time: t.padStart(5, '0') }; writeJSON(SETTINGS_FILE, s); return json(res, 200, { ok: true }); } // v3.6
         if (b.action === 'hcPing') { // v3.5 Healthchecks.io ping URL (stays in iCloud settings, never in git)

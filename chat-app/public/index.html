@@ -13,7 +13,7 @@
 <meta name="theme-color" content="#16202f">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&family=Manrope:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap">
 <style>
-/* Toshi Bot Chat App v3.10 rev V (16-12-2026). Same look as the approved mock. */
+/* Toshi Bot Chat App v3.10 rev X (16-12-2026). Same look as the approved mock. */
 :root{
   --bg:#eef1f6; --surface:#ffffff; --surface-2:#f4f6fa; --line:#d9deea;
   --fg:#16202f; --muted:#5d6a80; --accent:#e58a1f; --accent-ink:#ffffff;
@@ -612,6 +612,11 @@ label:has(> input[type=checkbox]:checked){color:var(--fg)}
         </ol>
         <div class="note">Token sirf <b>backup</b> hai: normal login khatam ho to bots iske sahare chalte rahenge, par Gmail, Supabase, Drive jaise connectors tab nahi chalte. Isliye login khatam hone par Terminal → <code>claude auth login</code> zaroor karein. Token kabhi chat, WhatsApp, email ya kisi bot ko na bhejein; yeh sirf Mac mini par rehta hai.</div>
       </div>
+      <h4 style="margin:10px 0 0">🚀 Netlify deploy (bina card)</h4>
+      <div class="note">Ticked bots deploy an existing Netlify site without a Haan card. New site, env variables / secrets, name, forms, access, team: Haan card as before. Guests never. After every deploy: phone note + these sites checked 2 min later (🔴 if down).</div>
+      <div class="opts" id="nlBots"></div>
+      <textarea id="nlSites" rows="2" style="width:100%" placeholder="https://toshicrm.netlify.app/"></textarea>
+      <div class="btns"><button class="btn pri" id="nlSave" type="button">Save</button><span class="msg" id="nlMsg"></span></div>
       <h4 style="margin:10px 0 0">🛫 Pre-flight</h4>
       <div class="note">Free check (no Claude run) 15 min before every schedule: internet, Claude login, iCloud, disk, the connectors and sites the bot used (last 30 days). Red = phone alert + the run is ⏸ held (re-check every 5 min, max 1 h).</div>
       <div class="btns"><label><input type="checkbox" id="pfOn"> ON</label><span class="msg" id="pfMsg"></span></div>
@@ -1112,7 +1117,7 @@ async function loadAgentsQuiet() {
 async function loadChatMeta() { const d = await (await fetch('/api/chat?agent=' + encodeURIComponent(cur))).json(); $('allowList').textContent = d.allow.length ? d.allow.map(label).join(', ') : 'None yet'; }
 
 let attached = [];
-if (GUEST) { document.body.classList.add('guest'); const gb = el('div', 'guestbar', 'Guest: ' + GUEST.name + ' · Toshi Bot (shared by Kapil)'); document.body.prepend(gb); }
+if (GUEST) { document.body.classList.add('guest'); const gb = el('div', 'guestbar', 'Guest: ' + GUEST.name + ' · Toshi Bot (shared by Kapil) '); const pb = el('button', 'btn', '🔔 Alerts chalu karo'); pb.type = 'button'; pb.onclick = () => enablePush(); const pt = el('button', 'btn', 'Test'); pt.type = 'button'; pt.onclick = () => post('/api/push/test', {}).then(r => { $('gPushMsg').textContent = r.devices ? '✅ Test bheja' : 'Pehle 🔔 dabayein'; }).catch(e => { $('gPushMsg').textContent = e.message; }); const pm = el('span', 'msg'); pm.id = 'gPushMsg'; gb.append(pb, pt, pm); document.body.prepend(gb); } // v3.10 rev W: guest alerts on their own phone
 function showFiles() { // v2.7 rev C: ✕ removes a file before sending (the copy in iCloud uploads stays)
   const f = $('files'); f.replaceChildren();
   attached.forEach((a, i) => { const c = el('span', 'file', '📄 ' + a.name + ' '); const x = el('button', 'fx', '✕'); x.type = 'button'; x.title = 'Remove'; x.setAttribute('aria-label', 'Remove ' + a.name); x.onclick = () => { attached.splice(i, 1); showFiles(); }; c.append(x); f.append(c); });
@@ -1857,6 +1862,8 @@ async function loadSettings() {
   loadUsage().catch(() => { $('usageBox').textContent = 'Usage not available.'; });
   loadPreflight().catch(() => {}); if ($('pfOn')) $('pfOn').onchange = () => post('/api/preflight', { action: 'toggle', on: $('pfOn').checked }).then(() => { $('pfMsg').textContent = 'Saved ✓'; }).catch(e => { $('pfMsg').textContent = e.message; }); // v3.10 rev V
   let s; try { const r1 = await fetch('/api/settings'); if (!r1.ok) throw 0; s = await r1.json(); } catch { settingsLoadFailed(); return; }
+  { const nb = $('nlBots'); if (nb) { nb.replaceChildren(); for (const a of agents) { const l = el('label'); const c = el('input'); c.type = 'checkbox'; c.value = a.id; c.checked = (s.netlifyBotsView || []).includes(a.id); l.append(c, document.createTextNode(' ' + a.name)); nb.append(l); } $('nlSites').value = (s.netlifySitesView || []).join('\n');
+    $('nlSave').onclick = () => post('/api/settings', { action: 'netlify', bots: [...nb.querySelectorAll('input:checked')].map(x => x.value), sites: $('nlSites').value }).then(() => { $('nlMsg').textContent = 'Saved ✓'; }).catch(e => { $('nlMsg').textContent = e.message; }); } } // v3.10 rev X
   $('showBrowser').checked = !!s.showBrowser;
   $('autoSend').checked = s.autoSend !== false;
   $('zohoDrafts').checked = s.zohoDrafts !== false;
@@ -1871,7 +1878,7 @@ async function loadSettings() {
     const gl = $('guestList'); gl.replaceChildren(); if (!(s.guests || []).length) gl.append(el('div', 'note', 'No guests.'));
     for (const g of s.guests || []) {
       const it = el('div', 'item'), top = el('div', 'top'); const until = g.until ? g.until.split('-').reverse().join('-') : 'no end';
-      top.append(el('b', null, g.name), el('span', 'meta', g.login + ' · until ' + until + ' · ' + g.bots.map(id => (agents.find(a => a.id === id) || { name: id }).name).join(', ') + (g.paused ? ' · PAUSED' : '')));
+      top.append(el('b', null, g.name), el('span', 'meta', g.login + ' · until ' + until + ' · ' + g.bots.map(id => (agents.find(a => a.id === id) || { name: id }).name).join(', ') + (g.paused ? ' · PAUSED' : '') + ' · 🔔 ' + ((s.gPush || {})[g.name] || 0) + ' phone'));
       const pz = el('button', 'btn', g.paused ? 'Resume' : 'Pause'); pz.type = 'button'; pz.onclick = () => post('/api/settings', { action: 'guestPause', id: g.id }).then(loadSettings);
       const rm = el('button', 'btn', 'Remove'); rm.type = 'button'; rm.onclick = () => { if (confirm('Remove guest ' + g.name + '?')) post('/api/settings', { action: 'guestRemove', id: g.id }).then(loadSettings); };
       const ap = el('button', 'btn', g.canApprove ? '✅ Can approve docs: ON' : 'Can approve docs: OFF'); ap.type = 'button'; ap.title = 'ON: their Haan counts for document changes in their bots (you get a note to check / undo)';
@@ -2081,7 +2088,7 @@ const isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent), isStandaloneApp = wi
 const keyBytes = k => { const p = '='.repeat((4 - k.length % 4) % 4), b = atob((k + p).replace(/-/g, '+').replace(/_/g, '/')); return Uint8Array.from(b, c => c.charCodeAt(0)); };
 const deviceName = () => (isIOS ? 'iPhone' : /Mac/.test(navigator.userAgent) ? 'Mac' : /Android/.test(navigator.userAgent) ? 'Android' : 'Computer') + ' · ' + (/Edg\//.test(navigator.userAgent) ? 'Edge' : /Chrome\//.test(navigator.userAgent) ? 'Chrome' : /Safari\//.test(navigator.userAgent) ? 'Safari' : 'Browser');
 function enablePush() { // v3.10 rev B: ask permission FIRST, inside the tap (iPhone needs that), then subscribe
-  const msg = t => { $('pushMsg').textContent = t; };
+  const msg = t => { $('pushMsg').textContent = t; const g = $('gPushMsg'); if (g) g.textContent = t; }; // v3.10 rev W: guests see it in their bar
   if (!('Notification' in window)) return enablePush2(msg);
   let p; try { p = Notification.requestPermission(); } catch (e) { p = Promise.resolve(Notification.permission); }
   Promise.resolve(p).then(() => enablePush2(msg));
