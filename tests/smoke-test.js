@@ -333,6 +333,14 @@ const fails = []; const check = (ok, what) => { console.log((ok ? '  ✓ ' : '  
       const sends = await p.evaluate(() => fetch('/api/sends').then(r => r.json()));
       check(k === 'nl [1]' && g === 'nl []' && st.netlifyBotsView.join() === 'linkedin-desk' && st.netlifySitesView.join() === 'https://toshicrm.netlify.app/' && sends.some(x => x.tool === '🚀 Netlify deploy' && x.to === 'site-abc123'), 'Netlify: deploy allowed only for ticked bots (not in a guest run), sites list https only, every deploy logged');
       await p.evaluate(() => fetch('/api/settings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'netlify', bots: [], sites: '' }) })); }
+    // v3.10 rev Y: a reply naming a file that does not exist -> FILE-CHECK note + one automatic FILE-FIX run (no loop); a wrong sub-folder still opens by name
+    { fs.mkdirSync(path.join(tmp, 'icloud', 'linkedin-desk', 'work', 'vasooli'), { recursive: true }); fs.writeFileSync(path.join(tmp, 'icloud', 'linkedin-desk', 'work', 'vasooli', 'reminder_mock_16-12-2026.html'), '<h1>ok</h1>');
+      const st1 = await p.evaluate(() => fetch('/api/file?agent=linkedin-desk&path=' + encodeURIComponent('icloud/linkedin-desk/work/reminder_mock_16-12-2026.html')).then(r => r.status));
+      await p.evaluate(() => fetch('/api/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ agent: 'linkedin-desk', message: 'filechecktest' }) }).then(r => r.text()));
+      await p.waitForTimeout(6000);
+      const fc = await p.evaluate(() => fetch('/api/chat?agent=linkedin-desk').then(r => r.json())); const bm = fc.messages.filter(m => m.who === 'bot').slice(-2).map(m => m.text);
+      const fixes = fc.messages.filter(m => /📁 FILE-FIX/.test(m.text || '')).length;
+      check(st1 === 200 && /⚠️ FILE-CHECK: icloud\/linkedin-desk\/work\/nofile_16-12-2026\.html.*apne aap/.test(bm[0] || '') && /your last reply named/.test(bm[1] || '') && fixes === 1 && !(fc.queue || []).length, 'File check: wrong sub-folder still opens; a missing file gets a FILE-CHECK note and one automatic fix run (no loop)'); }
     await gctx.close();
     // v3.4 uptime watch
     await p.evaluate(port => fetch('/api/settings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'uptime', on: true, sites: 'App | http://localhost:' + port + '/\nDead | http://localhost:1/' }) }), PORT);

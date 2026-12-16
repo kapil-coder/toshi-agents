@@ -9,7 +9,7 @@ const path = require('path');
 const os = require('os');
 const { spawn, execFile } = require('child_process');
 
-const VERSION = 'v3.10 rev X';
+const VERSION = 'v3.10 rev Y';
 const PORT = Number(process.env.PORT || 3737);
 const HOST = process.env.HOST || '127.0.0.1'; // local only; use Tailscale later for MacBook/iPhone
 const PROJECT = path.resolve(__dirname, '..');
@@ -332,6 +332,9 @@ function runClaude(agent, message, opts, onEvent) {
     const c = loadChat(agent);
     if (c.sessionId !== sessionId) c.sessionRuns = 0;
     c.sessionId = sessionId; c.sessionRuns = (c.sessionRuns || 0) + 1;
+    if (finalText.length && !opts._authFail) { const miss = missingFiles(agent, finalText.join('\n'), opts); if (miss.length) { // v3.10 rev Y: every file the reply names must really open
+      finalText.push('⚠️ FILE-CHECK: ' + miss.join(', ') + ' Mac mini par nahi mila' + (opts.fileFix || opts.parallel ? '. Bot se bolein: "file is exact path par dobara save karo".' : '. Bot ko apne aap dobara save karne bheja hai (1 baar).'));
+      if (!opts.fileFix && !opts.parallel) { c.queue = Array.isArray(c.queue) ? c.queue : []; c.queue.unshift({ id: Date.now().toString(36) + 'ff', text: '📁 FILE-FIX: your last reply named ' + miss.map(m => '"' + m + '"').join(', ') + ' but the file does not exist on the Mac mini. Save it now at exactly that icloud/ path (make the folder if needed, use the Write tool with the full path), check it exists (ls -l), then reply with the full icloud/ path. Do not change anything else.', tone: 'pro', at: stamp(), by: opts.guest || '', fileFix: true }); } } }
     if (finalText.length) c.messages.push({ who: 'bot', text: finalText.join('\n\n'), at: stamp(), ...(live.steps.length > 1 ? { steps: live.steps.map(x => x.s).slice(-60), dur: Math.round((Date.now() - live.start) / 1000) } : {}) });
     // v1.9 rev D: a run that ends with no reply leaves a visible note (scheduled/handoff errors were invisible before)
     else if (!denials.length && child._stopped) c.messages.push({ who: 'bot', text: '⏸ Stopped here on your request. Work done so far is kept.', at: stamp() });
@@ -736,6 +739,14 @@ function recordFiles(agent, tool, input) {
       const l = (filesIdx[nm] || []).filter(x => x.p !== f); l.unshift({ p: f, a: agent, at: Date.now() }); delete filesIdx[nm]; filesIdx[nm] = l.slice(0, 5); filesIdxDirty = true; }
   } catch {}
 }
+// v3.10 rev Y: file names / icloud/ paths a reply mentions that cannot be found anywhere the app looks (Kholo would say "File not found")
+function missingFiles(agent, text, opts) { // only full icloud/ paths (the v3.3 rule); names of Drive / email files are not checked
+  const out = [];
+  for (const m of new Set([...String(text).matchAll(/icloud\/[^\s`"'<>|()\[\]*]+?\.(?:html?|pdf|xlsx|xlsm|xls|docx|pptx|csv|md|png|jpe?g|svg|txt|json)(?![\w.\/])/gi)].map(x => x[0]))) {
+    let r = null; try { r = resolveBotFile(agent, m, !!(opts && opts.guest)); } catch {}
+    if (!r) out.push(m); if (out.length >= 3) break; }
+  return out;
+}
 function indexedPath(nm, agent, guest) { const l = (filesIdx[nm] || []).filter(x => (!guest || x.a === agent) && fs.existsSync(x.p)); return l.length ? l[0].p : null; }
 
 // v3.8 rev I: find a file the bot named. Follows folder links, goes deep, and (for Kapil) also looks in the bot work folder,
@@ -760,8 +771,12 @@ function ownerRoots() {
 function resolveBotFile(id, p, guest) {
   const rootIc = fs.existsSync(ICLOUD) ? fs.realpathSync(ICLOUD) : ICLOUD, botRoot = path.join(rootIc, botDirName(id));
   let full;
-  if (/^icloud\//.test(p)) full = path.join(rootIc, p.slice(7));
-  else { // bare file name -> newest match in the bot's folder; for Kapil also everywhere he keeps work (cached 10 min)
+  if (/^icloud\//.test(p)) { // v3.10 rev Y: exact path first; if the bot saved it elsewhere (other sub-folder, cd'ed shell, iCloud not downloaded) -> find it by name
+    full = path.join(rootIc, p.slice(7));
+    const ph = path.join(path.dirname(full), '.' + path.basename(full) + '.icloud');
+    if (!fs.existsSync(full) && fs.existsSync(ph)) full = ph;
+    if (!fs.existsSync(full)) return resolveBotFile(id, path.basename(p), guest);
+  } else { // bare file name -> newest match in the bot's folder; for Kapil also everywhere he keeps work (cached 10 min)
     const nm = path.basename(p); const c = findCache.get(nm);
     const ip = indexedPath(nm, id, guest);
     if (ip) full = ip;
@@ -799,7 +814,7 @@ function drainQueue(agent) {
   if (!Array.isArray(c.queue) || !c.queue.length || (c.pending && c.pending.length)) return;
   const q = c.queue.shift(); saveChat(agent, c);
   if (q.steer) startRun(agent, 'Continue exactly the task you were doing (it was paused only to add this; keep the work already done, do not start over). Extra instruction: ' + q.text, { tone: q.tone, allowOnce: [], guest: q.by || '' }, () => {}, { label: '➕ Added to task' });
-  else startRun(agent, q.text, { tone: q.tone, allowOnce: [], guest: q.by || '' }, () => {});
+  else startRun(agent, q.text, { tone: q.tone, allowOnce: [], guest: q.by || '', ...(q.fileFix ? { fileFix: true } : {}) }, () => {});
 }
 function queueAction(b) {
   const agent = b.agent; if (!validAgent(agent)) return { code: 404, error: 'Unknown agent' };
