@@ -13,7 +13,7 @@
 <meta name="theme-color" content="#16202f">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&family=Manrope:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap">
 <style>
-/* Toshi Bot Chat App v3.10 rev U (15-12-2026). Same look as the approved mock. */
+/* Toshi Bot Chat App v3.10 rev V (16-12-2026). Same look as the approved mock. */
 :root{
   --bg:#eef1f6; --surface:#ffffff; --surface-2:#f4f6fa; --line:#d9deea;
   --fg:#16202f; --muted:#5d6a80; --accent:#e58a1f; --accent-ink:#ffffff;
@@ -612,6 +612,10 @@ label:has(> input[type=checkbox]:checked){color:var(--fg)}
         </ol>
         <div class="note">Token sirf <b>backup</b> hai: normal login khatam ho to bots iske sahare chalte rahenge, par Gmail, Supabase, Drive jaise connectors tab nahi chalte. Isliye login khatam hone par Terminal → <code>claude auth login</code> zaroor karein. Token kabhi chat, WhatsApp, email ya kisi bot ko na bhejein; yeh sirf Mac mini par rehta hai.</div>
       </div>
+      <h4 style="margin:10px 0 0">🛫 Pre-flight</h4>
+      <div class="note">Free check (no Claude run) 15 min before every schedule: internet, Claude login, iCloud, disk, the connectors and sites the bot used (last 30 days). Red = phone alert + the run is ⏸ held (re-check every 5 min, max 1 h).</div>
+      <div class="btns"><label><input type="checkbox" id="pfOn"> ON</label><span class="msg" id="pfMsg"></span></div>
+      <div class="authc" id="pfBox"><div class="note">Loading…</div></div>
       <h4 style="margin:10px 0 0">🔔 App notifications (this device)</h4>
       <div class="note">Grok-style: bot name + the reply's first lines; tap opens that bot. Private (Apple / browser encrypted push). iPhone: open Toshi Bot from the Home Screen icon first (Safari → Share → Add to Home Screen), then tap below. Each bot can be muted in My agents (🔔 / 🔕).</div>
       <div class="btns"><button class="btn pri" id="pushOn" type="button">🔔 Is device par chalu karo</button><button class="btn" id="pushTest" type="button">Send test</button><span class="msg" id="pushMsg"></span></div>
@@ -941,6 +945,8 @@ function addMsg(who, text, at, meta = {}) {
   const failIds = who === 'bot' ? [...String(text).matchAll(/🔴 (?:Run|Pre-check) failed \[f:([a-z0-9]+)\]/g)].map(m => m[1]) : []; // v3.7
   if (failIds.length) text = text.replace(/ \[f:[a-z0-9]+\]/g, '');
   const auIds = who === 'bot' ? [...String(text).matchAll(/🤖 Agent update \[au:([a-z0-9]+)\]/g)].map(m => m[1]) : []; // v3.10 rev L
+  const pfIds = who === 'bot' ? [...String(text).matchAll(/🛫 Pre-flight \[pf:([a-z0-9]+):(\d{1,2}:\d{2})\]/g)].map(m => [m[1], m[2]]) : []; // v3.10 rev V
+  if (pfIds.length) text = text.replace(/ \[pf:[a-z0-9]+:\d{1,2}:\d{2}\]/g, '');
   if (auIds.length) text = text.replace(/ \[au:[a-z0-9]+\]/g, '');
   const schedIds = who === 'bot' ? [...String(text).matchAll(/(?:⏰ Schedule saved|⏭ Skipped) \[s:([a-z0-9]+)\]/g)].map(m => m[1]) : [];
   const skipped = /^⏭ Skipped \[s:/.test(text); // v3.5
@@ -972,6 +978,8 @@ function addMsg(who, text, at, meta = {}) {
   for (const id of gaIds) d.append(gaCard(id)); // v3.4
   for (const id of failIds) d.append(failCard(id)); // v3.7
   for (const id of auIds) d.append(auCard(id)); // v3.10 rev L
+  for (const [id, t] of pfIds) if (!GUEST) { const c = el('div', 'btns'); const rc = el('button', 'btn', '🔄 Re-check'); rc.type = 'button'; rc.onclick = () => { rc.disabled = true; post('/api/preflight', { action: 'recheck', id, t }).then(() => { rc.textContent = '🔄 Checking… (result yahan aayega)'; }).catch(e => alertBox(e.message)); };
+    const sk = el('button', 'btn', '⏭ Skip today'); sk.type = 'button'; sk.onclick = () => { if (!confirm('Aaj ka ' + t + ' schedule skip karein?')) return; post('/api/preflight', { action: 'skip', id, t }).then(() => loadChat()).catch(e => alertBox(e.message)); }; c.append(rc, sk); d.append(c); } // v3.10 rev V
   for (const id of schedIds) { const c = el('div', 'scard'); c.append(el('b', null, skipped ? '⏭ Missed while offline · tap ▶ Run now if still needed' : '⏰ Schedule saved')); schedButtons(id, c, true); d.append(c); } // v2.7
   if (who === 'bot') { const fc = fileChips(text); if (fc) d.append(fc); } // v3.3 📄 Kholo
   if (who === 'bot' && Array.isArray(meta.steps) && meta.steps.length) { const det = el('details', 'stepsdone'); det.append(el('summary', null, '✓ ' + meta.steps.length + ' steps' + (meta.dur ? ' · ' + durTxt(meta.dur) : ''))); meta.steps.forEach(x => det.append(el('div', null, x))); d.append(det); } // v3.9
@@ -1681,9 +1689,9 @@ function schedEditor(sc, box) {
   const dd = el('div', 'dd'); DAYN.forEach((n, i) => { const l = el('label'); const c = el('input'); c.type = 'checkbox'; c.value = i; c.checked = !sc.days.length || sc.days.includes(i); l.append(c, document.createTextNode(' ' + n)); dd.append(l); });
   const tk = el('textarea'); tk.rows = 3; tk.value = sc.task;
   const lt = el('label'); const lc = el('input'); lc.type = 'checkbox'; lc.checked = sc.late !== false; lt.append(lc, document.createTextNode(' Late chalao agar chhoot jaaye (Mac offline, up to 6 h)')); // v3.5
-  const pt = el('label'); const pc = el('input'); pc.type = 'checkbox'; pc.checked = !!sc.precheck; pt.append(pc, document.createTextNode(' Pre-check 30 min pehle (login check, uses a little Claude limit)')); // v3.7
+  const pt = el('div', 'note', '🛫 Pre-flight 15 min pehle apne aap (free): red ho to phone alert + run ⏸ hold.'); // v3.10 rev V (replaces the v3.7 Claude pre-check)
   const bt = el('div', 'sbtns'); const sv = el('button', null, 'Save'); sv.type = 'button'; const cn = el('button', null, 'Cancel'); cn.type = 'button'; const msg = el('span', 'note');
-  sv.onclick = () => { const days = [...dd.querySelectorAll('input:checked')].map(x => Number(x.value)); schedPost({ action: 'update', id: sc.id, times: tm.value, task: tk.value, late: lc.checked, precheck: pc.checked, days: days.length === 7 ? [] : days }).then(() => { msg.textContent = 'Saved ✓'; loadSched().catch(() => {}); setTimeout(() => f.remove(), 600); }).catch(e => { msg.textContent = e.message; }); };
+  sv.onclick = () => { const days = [...dd.querySelectorAll('input:checked')].map(x => Number(x.value)); schedPost({ action: 'update', id: sc.id, times: tm.value, task: tk.value, late: lc.checked, days: days.length === 7 ? [] : days }).then(() => { msg.textContent = 'Saved ✓'; loadSched().catch(() => {}); setTimeout(() => f.remove(), 600); }).catch(e => { msg.textContent = e.message; }); };
   cn.onclick = () => f.remove(); bt.append(sv, cn, msg);
   f.append(el('span', null, 'Times (IST)'), tm, dd, el('span', null, 'Task'), tk, lt, pt, bt); box.append(f);
 }
@@ -1694,7 +1702,7 @@ function renderBotSched(list) {
   if (!mine.length) box.append(el('div', 'note', 'None. Tell the bot e.g. "roz 9:30 par …" and it makes one.'));
   for (const sc of mine) {
     const r = el('div', 'bs' + (sc.enabled ? '' : ' off')); const t = el('div', 't');
-    t.append(el('b', null, sc.times.join(' ')), el('span', null, (sc.enabled ? (sc.days.length ? daysText(sc.days) : 'Daily') : 'Paused') + (sc.late === false ? ' · no late run' : '') + (sc.precheck ? ' · 🔎 pre-check' : '')));
+    t.append(el('b', null, sc.times.join(' ')), el('span', null, (sc.enabled ? (sc.days.length ? daysText(sc.days) : 'Daily') : 'Paused') + (sc.late === false ? ' · no late run' : '')));
     r.append(t, el('small', null, sc.task)); schedButtons(sc.id, r, false); box.append(r);
   }
   const nb = el('div', 'sbtns'); const add = el('button', null, '+ New schedule'); add.type = 'button'; add.onclick = () => openAuto('sched'); nb.append(add); box.append(nb);
@@ -1829,9 +1837,25 @@ const crmCall = body => fetch('/api/toshicrm', { method: 'POST', headers: { 'Con
 $('crmSave').onclick = () => { const k = $('crmKey').value.trim(); if (!k) { $('crmMsg').textContent = 'Paste the key first.'; return; } $('crmMsg').textContent = 'Saving…'; crmCall({ key: k }).finally(() => { $('crmKey').value = ''; }); };
 $('crmTest').onclick = () => { $('crmMsg').textContent = 'Testing…'; crmCall({ action: 'test' }); };
 $('tmNow').onclick = () => post('/api/team', { action: 'checkNow' }).then(() => { $('tmMsg').textContent = 'Checking… see WhatsApp Bot chat'; }).catch(e => { $('tmMsg').textContent = e.message; });
+async function loadPreflight() { // v3.10 rev V
+  const box = $('pfBox'); if (!box) return; let d; try { d = await (await fetch('/api/preflight')).json(); } catch { return; }
+  $('pfOn').checked = d.on !== false; box.replaceChildren();
+  const lv = { ok: '✅', warn: '⚠️', bad: '❌', info: 'ℹ️' };
+  for (const a of agents) { const need = (d.needs || {})[a.id] || [], last = (d.last || {})[a.id];
+    if (!need.length && !last) continue;
+    const r = el('div', 'upt'); const nm = el('b', null, a.name); const st = el('span', null, last ? (last.ok ? '✅ ' : '❌ ') + new Date(last.at).toLocaleString('en-GB', { timeZone: 'Asia/Kolkata', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }).replace(',', '') : '— not checked');
+    const b = el('button', 'btn', '🔄 Abhi check karo'); b.type = 'button';
+    const det = el('div', 'note'); const show = x => det.replaceChildren(...x.items.map(i => el('div', null, lv[i.level] + ' ' + i.name + (i.info ? ' · ' + i.info : '') + (i.level === 'bad' || i.level === 'warn' ? ' → ' + i.fix : ''))));
+    if (last) show(last);
+    b.onclick = () => { b.disabled = true; b.textContent = '…checking'; post('/api/preflight', { action: 'check', agent: a.id }).then(x => { show(x); st.textContent = (x.ok ? '✅ ' : '❌ ') + 'just now'; }).catch(e => { det.textContent = e.message; }).finally(() => { b.disabled = false; b.textContent = '🔄 Abhi check karo'; }); };
+    r.append(nm, st, b); box.append(r, det); }
+  if (!box.children.length) box.append(el('div', 'note', 'Bots ne abhi tak koi connector / site use nahi kiya. Pehle run ke baad yahan dikhega.'));
+  for (const h of d.held || []) box.prepend(el('div', 'note', '⏸ Held: ' + ((agents.find(a => a.id === h.agent) || {}).name || h.agent) + ' · ' + h.times.join(', ')));
+}
 async function loadSettings() {
   loadTeam().catch(settingsLoadFailed);
   loadUsage().catch(() => { $('usageBox').textContent = 'Usage not available.'; });
+  loadPreflight().catch(() => {}); if ($('pfOn')) $('pfOn').onchange = () => post('/api/preflight', { action: 'toggle', on: $('pfOn').checked }).then(() => { $('pfMsg').textContent = 'Saved ✓'; }).catch(e => { $('pfMsg').textContent = e.message; }); // v3.10 rev V
   let s; try { const r1 = await fetch('/api/settings'); if (!r1.ok) throw 0; s = await r1.json(); } catch { settingsLoadFailed(); return; }
   $('showBrowser').checked = !!s.showBrowser;
   $('autoSend').checked = s.autoSend !== false;

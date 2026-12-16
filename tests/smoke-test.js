@@ -73,7 +73,7 @@ fs.writeFileSync(path.join(tmp, 'icloud', 'app-settings.json'), JSON.stringify(f
 }
 const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'toshi-bin-')); fs.copyFileSync(path.join(ROOT, 'tests', 'fake-claude.sh'), path.join(bin, 'claude')); fs.chmodSync(path.join(bin, 'claude'), 0o755);
 const PORT = 3990 + Math.floor(Math.random() * 9);
-const srv = spawn('node', ['chat-app/server.js'], { cwd: tmp, env: { ...process.env, PORT: String(PORT), PATH: bin + ':' + process.env.PATH, HOME: tmp, TOSHI_WATCH_MS: '2000', TOSHI_UPTIME_MS: '2000', TOSHI_RETRY_MS: '1000', TOSHI_RESUME_MS: '1500', TOSHI_TEST_LOGIN: 'kapil@test.in' } });
+const srv = spawn('node', ['chat-app/server.js'], { cwd: tmp, env: { ...process.env, PORT: String(PORT), PATH: bin + ':' + process.env.PATH, HOME: tmp, TOSHI_WATCH_MS: '2000', TOSHI_UPTIME_MS: '2000', TOSHI_RETRY_MS: '1000', TOSHI_RESUME_MS: '1500', TOSHI_TEST_LOGIN: 'kapil@test.in', TOSHI_NET_PROBE: 'http://127.0.0.1:' + PORT + '/manifest.json' } });
 let srvErr = ''; srv.stderr.on('data', d => srvErr += d);
 const fails = []; const check = (ok, what) => { console.log((ok ? '  ✓ ' : '  ✗ ') + what); if (!ok) fails.push(what); };
 { // v3.8 rev D: the Update app safety check of OLD versions reads the FIRST <script> only: it must be the main page script
@@ -501,6 +501,24 @@ const fails = []; const check = (ok, what) => { console.log((ok ? '  ✓ ' : '  
       const rc2 = await p.evaluate(() => fetch('/api/chat?agent=linkedin-desk').then(r => r.json()));
       const card = await p.evaluate(() => { const c = reviewCard('VERDICT: FAIL | A:1 B:0 C:2\nicloud/x/reviews/a-review.md', 'icloud/x/a.docx'); return c ? c.className + '|' + c.textContent : ''; });
       check(rs[0] === 200 && lastB && lastB.review === P && /^VERDICT: FAIL/.test(lastB.text) && lastM.review === P && (rc.sessionId || '') === sidBefore && bad === 400 && ov === 200 && /✋ ISA review override by Kapil: ISA ne verbally ok kiya/.test(rc2.messages.pop().text) && /rfail/.test(card) && /Class A: 1/.test(card) && /Fixes bot ko bhejo/.test(card), 'ISA review: on-demand fresh run, verdict card (FAIL, Class counts, fix / override / full review), main session untouched, bad path refused, override logged'); }
+    // v3.10 rev V: 🛫 pre-flight: needs learnt from the bot's runs; red connector = alert card + schedule held; Skip today
+    { await p.evaluate(() => fetch('/api/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ agent: 'en-50129', message: 'usegmailtest' }) }).then(r => r.text()));
+      const pg = await p.evaluate(() => fetch('/api/preflight').then(r => r.json()));
+      const pc = await p.evaluate(() => fetch('/api/preflight', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'check', agent: 'en-50129' }) }).then(r => r.json()));
+      const gm = (pc.items || []).find(i => /Gmail/.test(i.name)), li = (pc.items || []).find(i => /LinkedIn/.test(i.name));
+      check((pg.needs['en-50129'] || []).join(',') === 'mcp__claude_ai_Gmail,site:linkedin' && pc.ok === false && gm && gm.level === 'bad' && /Reconnect/.test(gm.fix) && li && li.level === 'info' && !(pc.items || []).some(i => /Supabase/.test(i.name)), 'Pre-flight: needs learnt from runs (Gmail + LinkedIn), Gmail needing login = red with fix, closed browser = info, unused connectors not checked');
+      const t = new Date(Date.now() + 5.5 * 3600e3).toISOString().slice(11, 16);
+      await p.evaluate(t => fetch('/api/schedules', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ agent: 'en-50129', times: t, days: [], task: 'pfholdtest' }) }), t);
+      let sc = null, msgs = [];
+      for (let i = 0; i < 40; i++) { await p.waitForTimeout(2000); sc = await p.evaluate(() => fetch('/api/schedules').then(r => r.json()).then(l => l.find(x => x.task === 'pfholdtest'))); msgs = await p.evaluate(() => fetch('/api/chat?agent=en-50129').then(r => r.json()).then(d => d.messages));
+        if (msgs.some(m => /🛫 Pre-flight \[pf:/.test(m.text))) break; }
+      const T = (sc.times || [])[0], held = !!(sc.hold && sc.hold[T]) && !(sc.last && sc.last[T]), alertM = msgs.find(m => /🛫 Pre-flight \[pf:/.test(m.text));
+      const ran = msgs.some(m => m.who === 'me' && /pfholdtest/.test(m.text));
+      await p.evaluate(() => loadChat()).catch(() => {});
+      await p.evaluate(a => fetch('/api/preflight', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'skip', id: a[0], t: a[1] }) }), [sc.id, T]);
+      const sc2 = await p.evaluate(() => fetch('/api/schedules').then(r => r.json()).then(l => l.find(x => x.task === 'pfholdtest')));
+      check(held && alertM && /Gmail/.test(alertM.text) && /hold/.test(alertM.text) && !ran && sc2.last && sc2.last[T] && !(sc2.hold && sc2.hold[T]), 'Pre-flight red at schedule time: alert card in the bot chat, run held (not started); Skip today clears the hold');
+      await p.evaluate(id => fetch('/api/schedules', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'delete', id }) }), sc.id); }
     // v3.8 rev E: a bare file name the bot wrote is found anywhere in iCloud (owner only)
     const fb = await p.evaluate(() => fetch('/api/file?agent=linkedin-desk&path=TRAC-PSD-RAMS-002_vE.pdf').then(r => r.status));
     const nf = await p.evaluate(() => fetch('/api/file?agent=linkedin-desk&path=nothing_here.pdf').then(async r => [r.status, r.headers.get('content-type')]));

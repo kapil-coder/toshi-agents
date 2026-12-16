@@ -9,7 +9,7 @@ const path = require('path');
 const os = require('os');
 const { spawn, execFile } = require('child_process');
 
-const VERSION = 'v3.10 rev U';
+const VERSION = 'v3.10 rev V';
 const PORT = Number(process.env.PORT || 3737);
 const HOST = process.env.HOST || '127.0.0.1'; // local only; use Tailscale later for MacBook/iPhone
 const PROJECT = path.resolve(__dirname, '..');
@@ -292,7 +292,7 @@ function runClaude(agent, message, opts, onEvent) {
       if (ev.type === 'assistant' && ev.message && Array.isArray(ev.message.content)) {
         for (const c of ev.message.content) {
           if (c.type === 'text' && c.text.trim()) { const v = saveAgentUpdateLines(agent, saveHaanLines(opts, saveRunFailLines(agent, message, opts, saveMetricsLines(agent, saveGuestApprovedLines(agent, saveSubmitLines(agent, saveScheduleLines(agent, saveMemoryLines(agent, c.text)), opts.guest), gApprove ? opts.guest : ''), opts.guest))), opts); if (v.trim()) { finalText.push(v); live.texts.push(v.slice(0, 1500)); live.steps.push({ s: '💭 ' + v.replace(/[*#`>]/g, '').replace(/\s+/g, ' ').trim().slice(0, 110), at: Date.now() }); if (live.steps.length > 60) live.steps.shift(); if (live.texts.length > 40) live.texts.shift(); onEvent({ t: 'text', v }); } }
-          if (c.type === 'tool_use') { recordFiles(agent, c.name, c.input); live.tool = toolLabel(c.name); const st = { s: stepText(c.name, c.input), at: Date.now() }; live.steps.push(st); if (live.steps.length > 60) live.steps.shift(); onEvent({ t: 'tool', v: toolLabel(c.name) }); onEvent({ t: 'step', v: st }); if (isSendCall(agent, c.name, c.input)) logSend(agent, c.name, c.input); }
+          if (c.type === 'tool_use') { recordFiles(agent, c.name, c.input); noteUse(agent, c.name, c.input); live.tool = toolLabel(c.name); const st = { s: stepText(c.name, c.input), at: Date.now() }; live.steps.push(st); if (live.steps.length > 60) live.steps.shift(); onEvent({ t: 'tool', v: toolLabel(c.name) }); onEvent({ t: 'step', v: st }); if (isSendCall(agent, c.name, c.input)) logSend(agent, c.name, c.input); }
         }
       }
       if (ev.type === 'result') {
@@ -1187,22 +1187,110 @@ function resumeTick() {
 }
 setInterval(resumeTick, process.env.TOSHI_RESUME_MS ? 1000 : 30000);
 
+// ---------- v3.10 rev V: 🛫 Pre-flight (free: no Claude run) 15 min before every schedule; red = phone alert + hold the run (max 1 h) ----------
+const USE_FILE = path.join(STORE, 'bot-usage.json'); // which connectors / sites each bot used (last 30 days) = what its schedule needs
+let useMap = readJSON(USE_FILE, {}), useSaveT = null;
+function noteUse(agent, name, input) {
+  let k = ''; const n = String(name || '');
+  if (/^mcp__playwright__browser_navigate$/.test(n)) { const h = (/^https?:\/\/([^/]+)/i.exec(String((input || {}).url || '')) || [])[1] || ''; k = /linkedin\.com$/i.test(h) ? 'site:linkedin' : /whatsapp\.com$/i.test(h) ? 'site:whatsapp' : ''; }
+  else { const m = /^(mcp__[^_].*?)__/.exec(n); if (m && !/playwright/i.test(m[1])) k = m[1]; }
+  if (!k) return; (useMap[agent] = useMap[agent] || {})[k] = Date.now();
+  if (!useSaveT) useSaveT = setTimeout(() => { useSaveT = null; writeJSON(USE_FILE, useMap); }, 3000);
+}
+function botNeeds(agent) { const u = useMap[agent] || {}; return Object.keys(u).filter(k => Date.now() - u[k] < 30 * 864e5).sort(); }
+const pfOn = () => getSettings().preflight !== false;
+let mcpCache = null; // { at, p }
+function mcpListCached() { if (!mcpCache || Date.now() - mcpCache.at > 5 * 60e3) mcpCache = { at: Date.now(), p: mcpList() }; return mcpCache.p; }
+const nrm = x => String(x).toLowerCase().replace(/^mcp__/, '').replace(/[^a-z0-9]+/g, '_');
+function cdpEval(agent, urlRe, expr, method) { // read-only look at the bot's own browser (cookie / page text)
+  return new Promise(resolve => {
+    const port = agentBrowserPort(agent); if (!port || typeof WebSocket === 'undefined') return resolve({ closed: true });
+    http.get({ host: '127.0.0.1', port, path: '/json/list', timeout: 2000 }, r => { let d = ''; r.on('data', x => d += x); r.on('end', () => {
+      let pages = []; try { pages = JSON.parse(d).filter(t => t.type === 'page' && t.webSocketDebuggerUrl); } catch {}
+      const pg = (urlRe ? pages.find(t => urlRe.test(t.url)) : null) || (method === 'Network.getCookies' ? pages[0] : null); if (!pg) return resolve({ nopage: true });
+      let ws; const done = v => { clearTimeout(tm); try { ws.close(); } catch {} resolve(v); }; const tm = setTimeout(() => done({ err: 'timeout' }), 6000);
+      try { ws = new WebSocket(pg.webSocketDebuggerUrl); } catch (e) { return done({ err: e.message }); }
+      ws.onopen = () => ws.send(JSON.stringify({ id: 1, method: method || 'Runtime.evaluate', params: method === 'Network.getCookies' ? { urls: [expr] } : { expression: expr, returnByValue: true } }));
+      ws.onmessage = m => { try { const j = JSON.parse(m.data); if (j.id === 1) done({ res: j.result || {} }); } catch {} };
+      ws.onerror = () => done({ err: 'ws' });
+    }); }).on('error', () => resolve({ closed: true }));
+  });
+}
+async function runPreflight(agent) {
+  const items = [], add = (name, level, info, fix) => items.push({ name, level, info: info || '', fix: fix || '' });
+  if (process.env.TOSHI_PF_TEST_BAD) add('Test', 'bad', 'forced red (test)', 'Nothing (test)');
+  add('🌐 Internet', hb.netDownSince ? 'bad' : 'ok', hb.netDownSince ? 'down since ' + new Date(hb.netDownSince).toLocaleTimeString('en-GB', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit' }) : '', 'Mac mini ka WiFi / router check karein');
+  const av = authView(); add('🔑 Claude login', av.state === 'bad' ? 'bad' : av.state === 'warn' ? 'warn' : 'ok', av.daysLeft != null ? 'backup token ' + av.daysLeft + ' days' : '', 'Settings → 🔑 Claude login → Login karein');
+  try { const f = path.join(STORE, '.preflight-' + process.pid); fs.writeFileSync(f, 'ok'); fs.unlinkSync(f); add('☁️ iCloud folder', 'ok'); } catch (e) { add('☁️ iCloud folder', 'bad', 'cannot write', 'Mac par iCloud Drive sign-in / storage check karein'); }
+  try { const st = fs.statfsSync(STORE), free = st.bavail * st.bsize, gb = free / 1e9; add('💾 Disk space', gb < 0.5 ? 'bad' : gb < 2 ? 'warn' : 'ok', gb.toFixed(1) + ' GB free', 'Mac mini par jagah khali karein (Downloads, purani files)'); } catch {}
+  const needs = botNeeds(agent), mcps = needs.filter(k => k.startsWith('mcp__'));
+  if (mcps.length) {
+    const ml = await mcpListCached();
+    if (!ml.rows.length) add('🔌 Connectors', 'warn', 'could not check: ' + (ml.error || '').slice(0, 80), '🔄 Re-check thodi der baad');
+    for (const k of mcps) { const r = ml.rows.find(x => nrm(x.id) === nrm(k)); const nm = k.replace(/^mcp__(claude_ai_)?/, '').replace(/_/g, ' ');
+      if (!ml.rows.length) continue;
+      if (!r) add('🔌 ' + nm, 'warn', 'not in the connector list', 'claude.ai → Settings → Connectors mein ' + nm + ' dekhein');
+      else add('🔌 ' + nm, r.ok ? 'ok' : 'bad', r.status, /auth/i.test(r.status) ? 'claude.ai → Settings → Connectors → ' + nm + ' → Connect / Reconnect' : nm + ' connect nahi ho raha: 🔄 Re-check thodi der baad, ya claude.ai Connectors mein dekhein'); }
+  }
+  if (needs.includes('site:linkedin')) { const r = await cdpEval(agent, null, 'https://www.linkedin.com', 'Network.getCookies');
+    if (r.res) { const ok = (r.res.cookies || []).some(c => c.name === 'li_at'); add('💼 LinkedIn login', ok ? 'ok' : 'bad', ok ? 'logged in' : 'logged out', '🔴 Live → 🖱 Control → linkedin.com par login karein'); }
+    else add('💼 LinkedIn login', 'info', 'browser band hai: run par check hoga'); }
+  if (needs.includes('site:whatsapp')) { const r = await cdpEval(agent, /web\.whatsapp\.com/, "(() => { const t = (document.body && document.body.innerText || '').slice(0, 4000); return /Scan (the|to)|Link with phone|Log in to WhatsApp|Use WhatsApp on your computer/i.test(t) ? 'qr' : (document.querySelector('#side, [data-testid=\"chat-list\"]') ? 'ok' : 'unknown'); })()");
+    const v = r.res && r.res.result ? r.res.result.value : '';
+    if (v === 'qr') add('💬 WhatsApp Web', 'bad', 'QR scan needed', '🔴 Live → 🖱 Control → WhatsApp → phone se QR scan karein');
+    else if (v === 'ok') add('💬 WhatsApp Web', 'ok', 'logged in');
+    else add('💬 WhatsApp Web', 'info', r.closed ? 'browser band hai: run par check hoga' : 'WhatsApp page khula nahi: run par check hoga'); }
+  const res = { at: Date.now(), ok: !items.some(i => i.level === 'bad'), items };
+  const pf = readJSON(PF_FILE, {}); pf[agent] = res; writeJSON(PF_FILE, pf);
+  return res;
+}
+const PF_FILE = path.join(STORE, 'preflight.json');
+const pfBad = r => r.items.filter(i => i.level === 'bad');
+function pfSchedule(id, t, alert) { // check one schedule time; save the result on the schedule; red = chat card + one push
+  const s0 = loadSchedules().find(x => x.id === id); if (!s0 || !validAgent(s0.agent)) return;
+  runPreflight(s0.agent).catch(e => ({ at: Date.now(), ok: false, items: [{ name: 'Pre-flight', level: 'bad', info: String(e.message || e).slice(0, 100), fix: '🔄 Re-check' }] })).then(r => {
+    const list = loadSchedules(), s = list.find(x => x.id === id); if (!s) return;
+    const date = nowIST().date, prev = (s.pf || {})[t] || {}; s.pf = s.pf || {};
+    s.pf[t] = { date, ok: r.ok, at: r.at, bad: pfBad(r).map(i => i.name + ': ' + i.info + ' → ' + i.fix) }; saveSchedules(list);
+    if (!r.ok && alert && !prev.alerted) {
+      const L = loadSchedules(), s2 = L.find(x => x.id === id); if (s2) { s2.pf[t].alerted = true; saveSchedules(L); }
+      const c = loadChat(s.agent); c.messages.push({ who: 'bot', text: '🛫 Pre-flight [pf:' + id + ':' + t + ']: ' + t + ' IST schedule abhi chal nahi payega\n' + pfBad(r).map(i => '- ' + i.name + ' (' + i.info + ')\n  👉 ' + i.fix).join('\n') + '\nRun ' + t + ' par ⏸ hold rahega (har 5 min check, max 1 ghanta).', at: stamp() }); c.unread = true; saveChat(s.agent, c);
+      notify('🛫 ' + agentName(s.agent) + ': ' + t + ' task will fail', pfBad(r).map(i => i.name + ' → ' + i.fix).join(' · ').slice(0, 190), { agent: s.agent });
+    }
+    if (r.ok && prev.alerted) { const c = loadChat(s.agent); c.messages.push({ who: 'bot', text: '🔕 ✅ Pre-flight theek: ' + t + ' IST schedule ready.', at: stamp() }); saveChat(s.agent, c); }
+  });
+}
+function pfGate(s, t, n) { // at schedule time: green → go; red / pending → hold (check every 5 min), after 1 h → missed
+  const pf = (s.pf || {})[t]; if (pf && pf.date === n.date && pf.ok && !pf.pending) return { go: true };
+  s.hold = s.hold || {}; let h = s.hold[t], changed = false;
+  if (!h || h.date !== n.date) { h = s.hold[t] = { date: n.date, since: Date.now(), lastCheck: 0 }; changed = true; }
+  if (pf && pf.date === n.date && pf.pending && Date.now() - (h.lastCheck || h.since) < 3 * 60e3) return { go: false, changed };
+  if (Date.now() - h.since >= (Number(process.env.TOSHI_PF_HOLD_MS) || 60 * 60e3)) {
+    s.last[t] = n.date; delete s.hold[t];
+    const c = loadChat(s.agent); c.messages.push({ who: 'bot', text: '⏭ Skipped [s:' + s.id + ']: ' + t + ' IST schedule (🛫 pre-flight 1 ghante tak red raha: ' + ((pf && pf.bad) || []).join('; ').slice(0, 300) + ') · ' + s.task.slice(0, 120), at: stamp() }); c.unread = true; saveChat(s.agent, c);
+    notify('⏭ ' + agentName(s.agent) + ': ' + t + ' task missed', 'Pre-flight stayed red for 1 hour. Fix it, then ▶ Run now.', { agent: s.agent });
+    return { go: false, changed: true };
+  }
+  if (Date.now() - (h.lastCheck || 0) >= (Number(process.env.TOSHI_PF_EVERY_MS) || 5 * 60e3)) { h.lastCheck = Date.now(); s.pf = s.pf || {}; s.pf[t] = { ...(pf && pf.date === n.date ? pf : {}), date: n.date, pending: true }; changed = true; setTimeout(() => pfSchedule(s.id, t, !(pf && pf.date === n.date)), 0); }
+  return { go: false, changed };
+}
+
 // Scheduler: checks every 30 s; runs a task within 10 min of its time, once per day per time.
 function tick() {
   const n = nowIST(); const list = loadSchedules(); let changed = false;
   for (const s of list) {
     if (!s.enabled || !validAgent(s.agent)) continue;
     if (Array.isArray(s.days) && s.days.length && !s.days.includes(n.dow)) continue;
-    if (s.precheck) for (const t of s.times || []) { // v3.7 light login check 30 min before
-      const pm = toMin(t) - 30; if (pm < 0 || n.min < pm || n.min >= pm + 10 || hb.netDownSince || running.has(s.agent)) continue;
-      s.pre = s.pre || {}; if (s.pre[t] === n.date) continue; s.pre[t] = n.date; changed = true;
-      startRun(s.agent, 'PRE-CHECK ONLY (do NOT do the task now). In 30 min this task runs: "' + s.task.slice(0, 300) + '". Open only what is needed to confirm you are logged in and not blocked (e.g. LinkedIn feed, WhatsApp Web, Gmail). If logged out, CAPTCHA, warning or blocked: reply one line "🔴 RUN-FAILED: <site> <problem> | <fix step>". If all fine: reply only "Pre-check OK".',
-        { tone: 'pro', allowOnce: [] }, () => {}, { scheduled: true, time: t, pre: true, label: '🔎 Pre-check for ' + t + ' IST' });
+    if (pfOn()) for (const t of s.times || []) { // v3.10 rev V: free pre-flight 15 min before (replaces the v3.7 Claude pre-check)
+      const pm = toMin(t) - 15; if (pm < 0 || n.min < pm || n.min >= pm + 10 || hb.netDownSince) continue;
+      s.pf = s.pf || {}; if (s.pf[t] && s.pf[t].date === n.date) continue;
+      s.pf[t] = { date: n.date, pending: true }; changed = true; pfSchedule(s.id, t, true);
     }
     for (const t of s.times || []) {
       const tm = toMin(t); if (tm < 0 || n.min < tm) continue;
       s.last = s.last || {}; if (s.last[t] === n.date) continue;
-      if (n.min >= tm + 10) { // v3.5: past its 10-min window. Only a run missed while the Mac was offline counts (same day, max 6 h late)
+      const held = !!(s.hold && s.hold[t] && s.hold[t].date === n.date); // v3.10 rev V
+      if (n.min >= tm + 10 && !held) { // v3.5: past its 10-min window. Only a run missed while the Mac was offline counts (same day, max 6 h late)
         const late = n.min - tm; if (late > LATE_MAX_MIN || !wasOffline(tm)) continue;
         if (running.has(s.agent)) continue;
         s.last[t] = n.date; changed = true;
@@ -1213,8 +1301,10 @@ function tick() {
       }
       if (hb.netDownSince) continue; // v3.5: no internet now -> it runs late when the net is back
       if (running.has(s.agent)) continue; // busy: try again on the next tick
+      if (pfOn()) { const g = pfGate(s, t, n); if (g.changed) changed = true; if (!g.go) continue; } // v3.10 rev V: red pre-flight = hold
+      const heldMin = held ? Math.round((Date.now() - s.hold[t].since) / 60e3) : 0; if (s.hold) delete s.hold[t];
       s.last[t] = n.date; changed = true;
-      startRun(s.agent, s.task, { tone: 'pro', allowOnce: [] }, () => {}, { scheduled: true, time: t, label: '⏰ Scheduled ' + t + ' IST' });
+      startRun(s.agent, s.task, { tone: 'pro', allowOnce: [] }, () => {}, { scheduled: true, time: t, label: '⏰ Scheduled ' + t + ' IST' + (heldMin ? ' (held ' + heldMin + ' min by 🛫 pre-flight)' : '') });
     }
   }
   if (changed) saveSchedules(list);
@@ -1248,7 +1338,7 @@ function closeSpan(from, why, delay) {
 setInterval(() => { hb.alive = Date.now(); saveHb(); }, 60e3);
 async function heartbeat() {
   const url = getSettings().hcPing;
-  const r = await probe(url && /^https:\/\/(hc-ping\.com|hchk\.io)\/[A-Za-z0-9_\-\/]+$/.test(url) ? url : 'https://www.google.com/');
+  const r = await probe(url && /^https:\/\/(hc-ping\.com|hchk\.io)\/[A-Za-z0-9_\-\/]+$/.test(url) ? url : (process.env.TOSHI_NET_PROBE || 'https://www.google.com/')); // TOSHI_NET_PROBE: tests only
   if (r.ok) { if (url) hb.lastPing = Date.now(); if (hb.netDownSince) { const f = hb.netDownSince; hb.netDownSince = 0; closeSpan(f, 'internet was down'); } else saveHb(); }
   else if (!hb.netDownSince) { hb.netDownSince = Date.now() - HB_EVERY / 2; saveHb(); } // went down somewhere since the last good check
 }
@@ -1921,6 +2011,16 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'POST' && url.pathname === '/api/queue') {
       const qb = await readBody(req); if (G) qb.by = G.name; const r = queueAction(qb);
       return json(res, r.code, r.error ? { error: r.error } : { ok: true, queue: r.queue });
+    }
+    if (url.pathname === '/api/preflight') { // v3.10 rev V (owner only: guests never reach this)
+      if (req.method === 'GET') return json(res, 200, { on: pfOn(), last: readJSON(PF_FILE, {}), needs: Object.fromEntries(listAgents().map(a => [a.id, botNeeds(a.id)])), held: loadSchedules().filter(s => s.hold && Object.values(s.hold).some(h => h.date === nowIST().date)).map(s => ({ id: s.id, agent: s.agent, times: Object.keys(s.hold) })) });
+      const b = await readBody(req);
+      if (b.action === 'toggle') { const st = getSettings(); st.preflight = !!b.on; writeJSON(SETTINGS_FILE, st); return json(res, 200, { ok: true }); }
+      if (b.action === 'check') { if (!validAgent(b.agent)) return json(res, 404, { error: 'Unknown agent' }); mcpCache = null; return json(res, 200, await runPreflight(b.agent)); }
+      if (b.action === 'recheck' || b.action === 'skip') { const list = loadSchedules(), s = list.find(x => x.id === b.id); const t = String(b.t || ''); if (!s || !(s.times || []).includes(t)) return json(res, 404, { error: 'Schedule not found' });
+        if (b.action === 'skip') { s.last = s.last || {}; s.last[t] = nowIST().date; if (s.hold) delete s.hold[t]; saveSchedules(list); const c = loadChat(s.agent); c.messages.push({ who: 'bot', text: '⏭ Aaj ka ' + t + ' IST schedule skip kiya (Kapil).', at: stamp() }); saveChat(s.agent, c); return json(res, 200, { ok: true }); }
+        mcpCache = null; s.pf = s.pf || {}; s.pf[t] = { ...(s.pf[t] || {}), date: nowIST().date, pending: true }; if (s.hold && s.hold[t]) s.hold[t].lastCheck = Date.now(); saveSchedules(list); pfSchedule(s.id, t, false); return json(res, 200, { ok: true }); }
+      return json(res, 400, { error: 'Unknown action' });
     }
     if (req.method === 'POST' && url.pathname === '/api/reviewnote') { // v3.10 rev U: ✋ override of an ISA review FAIL (Kapil or his guest), with a reason, logged
       const b = req._body || await readBody(req); if (!validAgent(b.agent)) return json(res, 404, { error: 'Unknown agent' });
