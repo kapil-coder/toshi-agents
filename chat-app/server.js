@@ -9,7 +9,7 @@ const path = require('path');
 const os = require('os');
 const { spawn, execFile } = require('child_process');
 
-const VERSION = 'v3.10 rev Z';
+const VERSION = 'v3.11 rev A';
 const PORT = Number(process.env.PORT || 3737);
 const HOST = process.env.HOST || '127.0.0.1'; // local only; use Tailscale later for MacBook/iPhone
 const PROJECT = path.resolve(__dirname, '..');
@@ -34,7 +34,7 @@ function usesSharedBrowser(agent) {
   if (agent in own) return !own[agent];
   return !/whatsapp|diwali/i.test(agent);
 }
-const BUILT_IN = new Set(['mr-c', 'investor-desk', 'linkedin-desk']);
+const BUILT_IN = new Set(['mr-c', 'investor-desk', 'linkedin-desk', 'drawing-desk']); // v3.11: drawing-desk ships with the app
 const STRICT_SEND_RE = /whatsapp|diwali/i; // agents whose browser 'send' clicks need Kapil's Haan
 function tailscaleIp() {
   for (const list of Object.values(os.networkInterfaces())) for (const n of list || []) if (n.family === 'IPv4' && /^100\./.test(n.address)) return n.address;

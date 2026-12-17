@@ -90,6 +90,9 @@ const fails = []; const check = (ok, what) => { console.log((ok ? '  ✓ ' : '  
   try {
     await p.goto(`http://localhost:${PORT}`); await p.waitForTimeout(1000);
     check((await p.locator('#side .agent').count()) >= 3, 'Sidebar shows agents');
+    { const dd = await p.evaluate(() => fetch('/api/agents').then(r => r.json()).then(l => l.find(a => a.id === 'drawing-desk')));
+      const raw = fs.readFileSync(path.join(ROOT, '.claude', 'agents', 'drawing-desk.md'), 'utf8'), now = fs.readFileSync(path.join(tmp, '.claude', 'agents', 'drawing-desk.md'), 'utf8');
+      check(dd && /Drawing Desk/.test(dd.name + dd.description) && raw === now && fs.existsSync(path.join(ROOT, 'scripts', 'drawing', 'sliding_gate.py')) && fs.existsSync(path.join(ROOT, 'scripts', 'drawing', 'compare_pdf.py')), 'v3.11 Drawing Desk bot ships with the app (valid agent file, gate generator + revision compare scripts)'); }
     { const ag = await p.evaluate(() => fetch('/api/agents').then(r => r.json()).then(l => l.find(a => a.id === 'suzuki-bot')));
       const ft = fs.readFileSync(path.join(tmp, '.claude', 'agents', 'suzuki-bot.md'), 'utf8');
       check(ag && /Suzuki Bot/.test(ag.description) && /^description: "Suzuki Bot/m.test(ft) && /^model: inherit$/m.test(ft), 'Broken bot file (empty description) repaired automatically'); }
