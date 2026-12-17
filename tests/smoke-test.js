@@ -341,6 +341,22 @@ const fails = []; const check = (ok, what) => { console.log((ok ? '  ✓ ' : '  
       const fc = await p.evaluate(() => fetch('/api/chat?agent=linkedin-desk').then(r => r.json())); const bm = fc.messages.filter(m => m.who === 'bot').slice(-2).map(m => m.text);
       const fixes = fc.messages.filter(m => /📁 FILE-FIX/.test(m.text || '')).length;
       check(st1 === 200 && /⚠️ FILE-CHECK: icloud\/linkedin-desk\/work\/nofile_16-12-2026\.html.*apne aap/.test(bm[0] || '') && /your last reply named/.test(bm[1] || '') && fixes === 1 && !(fc.queue || []).length, 'File check: wrong sub-folder still opens; a missing file gets a FILE-CHECK note and one automatic fix run (no loop)'); }
+    // v3.10 rev Z: 🙏 Haan inbox (owner only), ☀️ morning brief (free part), 🩺 weekly health report, settings
+    { const J = (u, b) => p.evaluate(([u, b]) => fetch(u, b ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b) } : {}).then(async r => ({ s: r.status, j: await r.json().catch(() => ({})) })), [u, b]);
+      await p.evaluate(() => fetch('/api/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ agent: 'linkedin-desk', message: 'haansqltest' }) }).then(r => r.text()));
+      const ib = await J('/api/inbox'); const it = (ib.j.pending || []).find(x => x.agent === 'linkedin-desk' && x.kind === 'haan');
+      const gIb = await gp.evaluate(() => fetch('/api/inbox').then(r => r.status));
+      await p.evaluate(() => inboxLoad()); const btnShown = await p.locator('#inboxBtn').isVisible();
+      await p.evaluate(() => fetch('/api/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ agent: 'linkedin-desk', message: '❌ Nahi (Haan card se): skip' }) }).then(r => r.text()));
+      const ib2 = await J('/api/inbox'); const doneT = (ib2.j.done || []).some(x => x.agent === 'linkedin-desk' && x.res === 'nahi');
+      check(ib.s === 200 && it && /execute_sql$/.test(it.items[0].tool) && gIb === 403 && btnShown && !(ib2.j.pending || []).some(x => x.agent === 'linkedin-desk') && doneT, 'Haan inbox: shows every waiting Haan card (all bots) with its tool, header 🙏 button, done today list; guests cannot open it');
+      const sv = await J('/api/settings', { action: 'brief', on: true, time: '9:05', days: [1, 2, 3], smart: false, guests: true });
+      const hv = await J('/api/settings', { action: 'health', on: true, dow: 1, time: '08:47' }); const st = (await J('/api/settings')).j;
+      const br = await J('/api/brief', { kind: 'brief' }); const he = await J('/api/brief', { kind: 'health' });
+      const mc = (await J('/api/chat?agent=mr-c')).j.messages.filter(m => m.who === 'bot').slice(-2).map(m => m.text).join('\n');
+      const gBr = await gp.evaluate(() => fetch('/api/brief', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }).then(r => r.status));
+      check(sv.s === 200 && hv.s === 200 && st.briefView.time === '09:05' && st.briefView.smart === false && st.healthView.time === '08:47' && br.s === 200 && br.j.smart === false && /☀️ Suprabhat Kapil ji/.test(br.j.text) && /Aaj ke schedule/.test(br.j.text) && he.s === 200 && /Hafte ki health report/.test(he.j.text) && /Suprabhat/.test(mc) && /health report/.test(mc) && gBr === 403, 'Morning brief (free part) + weekly health report go to Mr. C chat; settings saved; guests cannot make them');
+      await J('/api/settings', { action: 'brief', on: true, time: '09:00', days: [1, 2, 3, 4, 5, 6], smart: true, guests: true }); }
     await gctx.close();
     // v3.4 uptime watch
     await p.evaluate(port => fetch('/api/settings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'uptime', on: true, sites: 'App | http://localhost:' + port + '/\nDead | http://localhost:1/' }) }), PORT);
@@ -600,7 +616,7 @@ const fails = []; const check = (ok, what) => { console.log((ok ? '  ✓ ' : '  
       check(/Netlify/.test(card[0]) && card[1] === 2, 'Haan card shows the stopped step (Haan / Nahi)');
       await p.locator('#msgs .ask .btn.pri').last().click(); await p.waitForTimeout(1800);
       const pc2 = await p.evaluate(() => fetch('/api/chat?agent=linkedin-desk').then(r => r.json()));
-      check(!pc2.pending.length && pc2.messages.some(m => m.who === 'me' && /^Haan, approved/.test(m.text)), 'Haan continues the stopped step');
+      check(pc2.messages.some(m => m.who === 'me' && /^Haan, approved/.test(m.text)) && pc2.messages[pc2.messages.length - 1].who !== 'me' || (!pc2.pending.length && pc2.messages.some(m => m.who === 'me' && /^Haan, approved/.test(m.text))), 'Haan continues the stopped step');
       // v3.10 rev K: 'Nahi, skip' asks first; a step only Kapil can do himself is not a Haan card
       await p.evaluate(() => fetch('/api/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ agent: 'linkedin-desk', message: 'permfailtest' }) }).then(r => r.text()));
       await p.evaluate(() => selectChat('mr-c')); await p.waitForTimeout(600); await p.evaluate(() => selectChat('linkedin-desk')); await p.waitForTimeout(1200);

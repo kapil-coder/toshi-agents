@@ -9,7 +9,7 @@ const path = require('path');
 const os = require('os');
 const { spawn, execFile } = require('child_process');
 
-const VERSION = 'v3.10 rev Y';
+const VERSION = 'v3.10 rev Z';
 const PORT = Number(process.env.PORT || 3737);
 const HOST = process.env.HOST || '127.0.0.1'; // local only; use Tailscale later for MacBook/iPhone
 const PROJECT = path.resolve(__dirname, '..');
@@ -704,6 +704,128 @@ function reportTick() {
   try { makeReport('daily'); if (n.dow === 1) makeReport('weekly'); } catch (e) { notify('Toshi Bot: report failed', String(e.message).slice(0, 120)); }
 }
 setInterval(reportTick, 60e3);
+
+// ---------- v3.10 rev Z (Kapil 17-12-2026): 🩺 weekly health report (Mon 08:47), 🙏 Haan inbox (all bots, one place), ☀️ morning brief (09:00 Mon-Sat, free part + smart part by Mr. C, guests get their own) ----------
+const allChatIds = () => [...listAgents().map(a => a.id), ...getGroups().map(g => g.id)];
+const dayKey = d => d.split('-').reverse().join('/'); // yyyy-mm-dd -> dd/mm/yyyy (stamp() prefix)
+const lastDays = (n, end) => { const l = []; let d = end || dayBefore(nowIST().date); for (let i = 0; i < n; i++) { l.push(d); d = dayBefore(d); } return l; };
+function sendsOn(keys) { try { return fs.readFileSync(SENDS_FILE, 'utf8').split('\n').filter(Boolean).map(l => { try { return JSON.parse(l); } catch { return null; } }).filter(x => x && keys.some(k => String(x.t || '').startsWith(k))); } catch { return []; } }
+function sendCounts(rows) { const c = { email: 0, wa: 0, deploy: 0 }; for (const r of rows) { const t = String(r.tool || ''); if (/netlify/i.test(t)) c.deploy++; else if (/whatsapp|wa\b|playwright/i.test(t)) c.wa++; else if (/gmail|mail|send/i.test(t)) c.email++; } return c; }
+// 🙏 Haan inbox
+function inboxItems() {
+  const out = [];
+  for (const id of allChatIds()) { const c = loadChat(id), nm = agentName(id); if (!c) continue;
+    if ((c.pending || []).length) { const last = [...(c.messages || [])].reverse().find(m => m.who === 'me'); out.push({ kind: 'haan', agent: id, name: nm, at: (last && last.at) || '', items: c.pending.map(p => ({ label: p.label, input: String(p.input || '').slice(0, 1500), tool: p.tool || '', once: !!p.once })), task: last ? String(last.text).slice(0, 160) : '' }); }
+    for (const r of c.requests || []) if (r.status === 'waiting') out.push({ kind: 'submit', agent: id, name: nm, id: r.id, at: r.at, label: '📤 ' + r.summary, by: r.by });
+    for (const u of c.agentUpds || []) if (u.status === 'waiting') out.push({ kind: 'agentupd', agent: id, name: nm, id: u.id, at: u.at, label: '🤖 ' + u.name + ': ' + u.summary });
+    for (const a of c.approvals || []) if (a.status === 'new') out.push({ kind: 'guestok', agent: id, name: nm, id: a.id, at: a.at, label: '👥 ' + a.by + ' ne approve kiya: ' + a.summary, by: a.by });
+  }
+  const t = s => { const m = /^(\d{2})\/(\d{2})\/(\d{4}) (\d{2}):(\d{2})/.exec(s || ''); return m ? m[3] + m[2] + m[1] + m[4] + m[5] : ''; };
+  return out.sort((a, b) => t(b.at).localeCompare(t(a.at)));
+}
+function inboxDone(dayK) {
+  const out = [];
+  for (const id of allChatIds()) { const c = loadChat(id), nm = agentName(id); if (!c) continue;
+    for (const m of c.messages || []) if (m.who === 'me' && String(m.at || '').startsWith(dayK)) { const tx = String(m.text || '');
+      if (/^Haan, approved/.test(tx)) out.push({ agent: id, name: nm, at: m.at, res: 'haan', label: '✅ Haan card' }); else if (/^❌ Nahi \(Haan card se\)/.test(tx)) out.push({ agent: id, name: nm, at: m.at, res: 'nahi', label: '❌ Haan card skip' }); }
+    for (const r of c.requests || []) if (/approved|rejected/.test(r.status) && String(r.done || '').startsWith(dayK)) out.push({ agent: id, name: nm, at: r.done, res: r.status === 'approved' ? 'haan' : 'nahi', label: '📤 ' + r.summary });
+    for (const u of c.agentUpds || []) if (/applied|skipped/.test(u.status) && String(u.done || '').startsWith(dayK)) out.push({ agent: id, name: nm, at: u.done, res: u.status === 'applied' ? 'haan' : 'nahi', label: '🤖 ' + u.summary });
+  }
+  return out;
+}
+// 🩺 weekly health report (free: app data only)
+async function makeHealth() {
+  const days = lastDays(7), keys = days.map(dayKey), from = ddmmyyyy(days[6]), to = ddmmyyyy(days[0]);
+  const use = readUsage().filter(r => days.includes(r.d)), per = {};
+  const P = id => (per[id] = per[id] || { runs: 0, err: 0, fails: 0, login: 0, filechk: 0, pfRed: 0, skipped: 0, haan: 0 });
+  for (const r of use) { P(r.agent).runs++; if (r.err) P(r.agent).err++; }
+  let haanAll = 0;
+  for (const id of allChatIds()) { const c = loadChat(id); if (!c) continue;
+    for (const f of c.fails || []) if (keys.some(k => String(f.at || '').startsWith(k))) { P(id).fails++; if (/login|captcha|qr|scan/i.test(f.reason)) P(id).login++; }
+    for (const m of c.messages || []) { if (!keys.some(k => String(m.at || '').startsWith(k))) continue; const tx = String(m.text || '');
+      if (m.who === 'bot' && /⚠️ FILE-CHECK/.test(tx)) P(id).filechk++;
+      if (m.who === 'bot' && /^🛫 Pre-flight \[/.test(tx)) P(id).pfRed++;
+      if (/^⏭ Skipped/.test(tx)) P(id).skipped++;
+      if (m.who === 'me' && /^(Haan, approved|❌ Nahi \(Haan card se\))/.test(tx)) { P(id).haan++; haanAll++; } } }
+  const runs = use.length, err = use.filter(r => r.err).length, fails = Object.values(per).reduce((a, x) => a + x.fails, 0);
+  const okPct = runs ? Math.round((runs - err) * 100 / runs) : 100;
+  const attn = Object.entries(per).filter(([, x]) => x.fails || x.err >= 3 || x.skipped || x.filechk >= 2 || x.pfRed).map(([id, x]) => {
+    const what = [x.fails && x.fails + ' fail' + (x.login ? ' (login ' + x.login + ')' : ''), x.err >= 3 && x.err + ' error', x.pfRed && x.pfRed + ' 🛫 red', x.skipped && x.skipped + ' skipped', x.filechk && x.filechk + ' FILE-CHECK'].filter(Boolean).join(', ');
+    const fix = x.login ? '🔴 Live → 🖱 Control → login' : x.pfRed || x.skipped ? 'Settings → 🛫 Pre-flight → Abhi check karo' : x.filechk ? 'apne aap theek hota hai; baar-baar ho to bot ko bataiye' : 'bot ki chat mein 🔴 card dekhein';
+    return { id, name: agentName(id), what, fix, score: x.fails * 3 + x.skipped * 2 + x.pfRed + x.err };
+  }).sort((a, b) => b.score - a.score).slice(0, 8);
+  let conn = [];
+  try { const l = await Promise.race([mcpListCached(), new Promise(r => setTimeout(() => r(null), 60e3))]); if (l && Array.isArray(l.rows)) conn = l.rows; } catch {}
+  const sc = sendCounts(sendsOn(keys));
+  const used14 = new Set(readUsage().filter(r => lastDays(14).includes(r.d)).map(r => r.agent));
+  const idle = listAgents().filter(a => !used14.has(a.id) && a.id !== 'mr-c').map(a => a.name).slice(0, 8);
+  const pf = { red: Object.values(per).reduce((a, x) => a + x.pfRed, 0), skip: Object.values(per).reduce((a, x) => a + x.skipped, 0) };
+  const L = ['🩺 **Hafte ki health report** · ' + from + ' se ' + to, '', '- Runs: **' + runs + '** · poore hue **' + okPct + '%** · 🔴 failed **' + fails + '** · 🙏 Haan cards **' + haanAll + '**'];
+  L.push('', '**⚠️ Dhyaan chahiye**'); if (attn.length) { L.push('| Bot | Kya hua | Fix |', '|---|---|---|'); for (const a of attn) L.push('| ' + a.name + ' | ' + a.what + ' | ' + a.fix + ' |'); } else L.push('- Sab bots theek chale ✅');
+  if (conn.length) L.push('', '**🔌 Connectors (abhi)**', '- ' + conn.map(c => c.name + (c.ok ? ' ✅' : ' 🔴')).join(' · '));
+  L.push('', '**🛫 Pre-flight**', '- Red alerts: ' + pf.red + ' · skipped (1 h red): ' + pf.skip);
+  L.push('', '**🚀 Sends / deploys**', '- Emails: ' + sc.email + ' · WhatsApp: ' + sc.wa + ' · Netlify deploy: ' + sc.deploy);
+  if (idle.length) L.push('', '**💤 14 din se koi kaam nahi**', '- ' + idle.join(', '));
+  const text = L.join('\n'), c = loadChat('mr-c'); c.messages.push({ who: 'bot', text, at: stamp() }); c.unread = true; saveChat('mr-c', c);
+  webPush('🩺 Toshi Bot · hafte ki report', runs + ' runs · ' + okPct + '% poore · ' + (attn.length ? attn.length + ' bots ko dhyaan chahiye' : 'sab theek ✅'), 'mr-c', { urgent: false });
+  return { text, attn: attn.length };
+}
+// ☀️ morning brief
+const BRIEF_DEF = { on: true, time: '09:00', days: [1, 2, 3, 4, 5, 6], smart: true, guests: true };
+const briefCfg = () => Object.assign({}, BRIEF_DEF, getSettings().brief || {});
+const HEALTH_DEF = { on: true, dow: 1, time: '08:47' };
+const healthCfg = () => Object.assign({}, HEALTH_DEF, getSettings().health || {});
+function briefFree() {
+  const n = nowIST(), y = dayBefore(n.date), yk = dayKey(y), rows = readUsage().filter(r => r.d === y), err = rows.filter(r => r.err).length;
+  const failWho = []; for (const id of allChatIds()) for (const f of (loadChat(id) || {}).fails || []) if (String(f.at || '').startsWith(yk)) failWho.push(agentName(id) + (/login|captcha|qr/i.test(f.reason) ? ' (login)' : ''));
+  const sc = sendCounts(sendsOn([yk])), inbox = inboxItems();
+  const today = []; const pfl = readJSON(PF_FILE, {});
+  for (const s of loadSchedules()) { if (!s.enabled || !validAgent(s.agent) || (Array.isArray(s.days) && s.days.length && !s.days.includes(n.dow))) continue;
+    for (const t of s.times || []) { const tm = toMin(t); if (tm < n.min) continue; const lp = pfl[s.agent]; today.push({ tm, line: t + ' ' + agentName(s.agent) + ' · ' + String(s.task).replace(/\s+/g, ' ').slice(0, 50) + (lp ? (lp.ok ? ' 🛫✅' : ' 🛫❌ ' + pfBad(lp).map(i => i.name).join(', ').slice(0, 40)) : '') }); } }
+  today.sort((a, b) => a.tm - b.tm);
+  const gl = (getSettings().guests || []).filter(g => !g.paused).map(g => { let k = 0, rv = 0; for (const id of g.bots || []) for (const m of (loadChat(id) || {}).messages || []) if (m.who === 'me' && m.by === g.name && String(m.at || '').startsWith(yk)) { k++; if (m.review) rv++; } return k ? '👥 ' + g.name + ': ' + k + ' kaam' + (rv ? ', ' + rv + ' ISA review' : '') : ''; }).filter(Boolean);
+  const snap = readSnaps().find(x => x.d === y);
+  const head = '☀️ Suprabhat Kapil ji · ' + ddmmyyyy(n.date);
+  const sum = 'Kal ' + rows.length + ' kaam · aaj ' + today.length + ' schedule · 🙏 ' + inbox.length + ' Haan baaki';
+  const L = [head, sum, '', '**✅ Kal kya hua**', '- ' + rows.length + ' runs · ' + (rows.length - err) + ' poore' + (failWho.length ? ' · 🔴 ' + failWho.length + ' fail (' + [...new Set(failWho)].slice(0, 3).join(', ') + ')' : ''),
+    '- Emails ' + sc.email + ' · WhatsApp ' + sc.wa + ' · Netlify deploy ' + sc.deploy, ...gl.map(x => '- ' + x)];
+  if (snap) L.push('- 📊 Report: ' + REPORT.summaryLine(snap, readSnaps()));
+  L.push('', '**🙏 Aapka Haan baaki** (header mein 🙏 Inbox)'); if (inbox.length) for (const i of inbox.slice(0, 5)) L.push('- ' + i.name + ': ' + String(i.kind === 'haan' ? i.items.map(x => x.label).join('; ') : i.label).replace(/^[🙏📤🤖👥]\s*/u, '').slice(0, 90)); else L.push('- Kuch nahi ✅');
+  L.push('', '**⏰ Aaj ke schedule**'); if (today.length) for (const t of today.slice(0, 10)) L.push('- ' + t.line); else L.push('- Aaj koi schedule nahi');
+  return { text: L.join('\n'), quiet: !failWho.length && !inbox.length && !today.length, sum, head };
+}
+function briefGuest(g) {
+  const yk = dayKey(dayBefore(nowIST().date)); let mine = 0, rv = 0, kapil = 0; const sub = [];
+  for (const id of g.bots || []) { if (!validAgent(id)) continue; const c = loadChat(id) || {};
+    for (const m of c.messages || []) if (m.who === 'me' && String(m.at || '').startsWith(yk)) { if (m.by === g.name) { mine++; if (m.review) rv++; } else if (!m.by && !m.side) kapil++; }
+    for (const r of c.requests || []) if (r.status === 'waiting' && r.by === g.name) sub.push(agentName(id) + ': ' + r.summary.slice(0, 60)); }
+  if (!mine && !kapil && !sub.length) return '';
+  return 'Kal: aapke ' + mine + ' kaam' + (rv ? ' (' + rv + ' ISA review)' : '') + ' · Kapil ke ' + kapil + ' kaam aapke bots par' + (sub.length ? ' · 📤 Kapil ke Haan ka intezaar: ' + sub.slice(0, 2).join('; ') : '');
+}
+function postBrief(fr) { const c = loadChat('mr-c'); c.messages.push({ who: 'bot', text: (fr.quiet ? '🔕 ' : '') + fr.text, at: stamp() }); c.unread = true; saveChat('mr-c', c); if (!fr.quiet) webPush('☀️ ' + fr.head.replace(/^☀️\s*/, ''), fr.sum, 'mr-c'); }
+const BRIEF_LAST_F = () => path.join(STORE, 'brief-last.json');
+function makeBrief(opts = {}) {
+  const b = briefCfg(), fr = briefFree();
+  if (b.guests) for (const g of (getSettings().guests || []).filter(g => !g.paused && (!g.until || g.until >= nowIST().date))) { const t = briefGuest(g); if (t) webPush('☀️ Good morning ' + g.name, t, (g.bots || [])[0] || '', { guest: g.name }); }
+  if (b.smart && !opts.freeOnly && validAgent('mr-c') && !running.has('mr-c')) {
+    startRun('mr-c', '☀️ MORNING BRIEF (automatic, READ-ONLY, Kapil 17-12-2026). Use only READ tools: no sends, no drafts, no edits, no CRM / Zoho / Supabase changes, no schedules. ' +
+      'Add 3 short sections after the app part below: 1) **📅 Aaj calendar**: today\'s Google Calendar events (IST, time + title). 2) **📞 Follow-up aaj due**: Prabhu ToshiCrm follow-ups due today + overdue (count, top 3 names with days overdue). 3) **📧 Zaroori mail**: Gmail unread from the last 16 hours that need Kapil (max 3 lines: sender, subject, why). ' +
+      'If a connector does not work, write "nahi mila (connector)" for that section only; never RUN-FAILED, never HAAN-NEEDED. Never invent names or numbers. Reply: the app part EXACTLY as given (same first 2 lines), then your 3 sections. Max 30 lines. If the app part starts with 🔕 and your 3 sections are empty, start with 🔕.\n\n--- APP PART ---\n' + (fr.quiet ? '🔕 ' : '') + fr.text,
+      { tone: 'pro', allowOnce: [] }, () => {}, { scheduled: true, time: 'brief', label: '☀️ Morning brief' });
+    return { smart: true, text: fr.text };
+  }
+  postBrief(fr); return { smart: false, text: fr.text };
+}
+function briefTick() {
+  const n = nowIST(), st = readJSON(BRIEF_LAST_F(), {}); let ch = false;
+  const b = briefCfg(), bt = toMin(b.time);
+  if (b.on && bt >= 0 && (b.days || []).includes(n.dow) && n.min >= bt && n.min < bt + 40 && st.brief !== n.date) {
+    if (!running.has('mr-c') || n.min >= bt + 30 || !b.smart) { st.brief = n.date; ch = true; try { makeBrief({ freeOnly: running.has('mr-c') }); } catch (e) { console.log('brief:', e.message); } } }
+  const h = healthCfg(), ht = toMin(h.time);
+  if (h.on && ht >= 0 && n.dow === Number(h.dow) && n.min >= ht && n.min < ht + 30 && st.health !== n.date) { st.health = n.date; ch = true; makeHealth().catch(e => console.log('health:', e.message)); }
+  if (ch) writeJSON(BRIEF_LAST_F(), st);
+}
+setInterval(briefTick, 60e3);
 
 // ---------- v3.3 📁 bot files open inside the app (artifact style) ----------
 const VIEW_EXT = /\.(html?|pdf|png|jpe?g|gif|webp|svg|xlsx|xlsm|xls|docx|doc|pptx|csv|md|txt|json)$/i;
@@ -2001,6 +2123,12 @@ const server = http.createServer(async (req, res) => {
       startRun(b.agent, f.task, { tone: 'pro', allowOnce: [] }, () => {}, { scheduled: true, time: f.time, retry: 1, pre: f.pre, label: '🔁 Dobara chalao (Kapil)' + (f.time ? ' · ' + f.time + ' IST' : '') });
       return json(res, 200, { ok: true });
     }
+    if (url.pathname === '/api/inbox') { // v3.10 rev Z owner only (guests are refused by the gate): every waiting Haan, all bots
+      if (req.method === 'GET') { const k = stamp().slice(0, 10); return json(res, 200, { pending: inboxItems(), done: inboxDone(k) }); }
+    }
+    if (req.method === 'POST' && url.pathname === '/api/brief') { // v3.10 rev Z owner only: make the morning brief / health report now
+      const b = await readBody(req); try { if (b.kind === 'health') return json(res, 200, await makeHealth()); return json(res, 200, makeBrief({ freeOnly: !!b.freeOnly })); } catch (e) { return json(res, 500, { error: e.message }); }
+    }
     if (req.method === 'POST' && url.pathname === '/api/report') { // v3.6 owner only: make the report now
       const b = await readBody(req); try { return json(res, 200, makeReport(b.kind === 'weekly' ? 'weekly' : 'daily')); } catch (e) { return json(res, 500, { error: e.message }); }
     }
@@ -2334,7 +2462,7 @@ const server = http.createServer(async (req, res) => {
       }
     }
     if (url.pathname === '/api/settings') {
-      if (req.method === 'GET') return json(res, 200, { ...getSettings(), gPush: pushSubs().filter(x => x.guest).reduce((a, x) => (a[x.guest] = (a[x.guest] || 0) + 1, a), {}), netlifyBotsView: netlifyBots(), netlifySitesView: netlifySites(), owner: getSettings().ownerLogin || ownerLogin, detected: ownerLogin, seen: [...lastLogins.keys()].slice(-10), folders: getFolders(), authView: authView(), hbView: { ping: !!getSettings().hcPing, lastPing: hb.lastPing || 0, netDown: !!hb.netDownSince, spans: hb.spans.slice(-5) }, uptimeView: { on: (getSettings().uptime || {}).on !== false, sites: uptimeSites().map(x => ({ ...x, st: uptimeState[x.url] || null })) }, shared: Object.fromEntries(listAgents().map(a => [a.id, usesSharedBrowser(a.id)])) });
+      if (req.method === 'GET') return json(res, 200, { ...getSettings(), gPush: pushSubs().filter(x => x.guest).reduce((a, x) => (a[x.guest] = (a[x.guest] || 0) + 1, a), {}), briefView: briefCfg(), healthView: healthCfg(), netlifyBotsView: netlifyBots(), netlifySitesView: netlifySites(), owner: getSettings().ownerLogin || ownerLogin, detected: ownerLogin, seen: [...lastLogins.keys()].slice(-10), folders: getFolders(), authView: authView(), hbView: { ping: !!getSettings().hcPing, lastPing: hb.lastPing || 0, netDown: !!hb.netDownSince, spans: hb.spans.slice(-5) }, uptimeView: { on: (getSettings().uptime || {}).on !== false, sites: uptimeSites().map(x => ({ ...x, st: uptimeState[x.url] || null })) }, shared: Object.fromEntries(listAgents().map(a => [a.id, usesSharedBrowser(a.id)])) });
       if (req.method === 'POST') {
         const b = await readBody(req); const s = getSettings();
         if (b.action === 'notify') {
@@ -2411,6 +2539,8 @@ const server = http.createServer(async (req, res) => {
         if (b.action === 'guestReads') { const g = (s.guests || []).find(g => g.id === b.id); if (!g) return json(res, 404, { error: 'Guest not found' }); const tools = (Array.isArray(b.tools) ? b.tools : []).filter(t => G_SVC.includes(t)), ids = driveIds(b.links); if (tools.length && !ids.length) return json(res, 400, { error: 'Paste at least one Drive folder or file link.' }); g.reads = tools.length ? { tools, ids } : null; if (!g.reads) delete g.reads; writeJSON(SETTINGS_FILE, s); return json(res, 200, { ok: true, ids }); } // v3.10 rev T
         if (b.action === 'netlify') { s.netlifyDeploy = (Array.isArray(b.bots) ? b.bots : []).filter(id => validAgent(id)); s.netlifySites = String(b.sites || '').split(/[\s,]+/).filter(u => /^https:\/\/[A-Za-z0-9.-]+(\/\S*)?$/.test(u)).slice(0, 10); writeJSON(SETTINGS_FILE, s); return json(res, 200, { ok: true, bots: s.netlifyDeploy, sites: s.netlifySites }); } // v3.10 rev X
         if (b.action === 'guestApprove') { const g = (s.guests || []).find(g => g.id === b.id); if (g) g.canApprove = !g.canApprove; writeJSON(SETTINGS_FILE, s); return json(res, 200, { ok: true }); } // v3.4
+        if (b.action === 'brief') { const t = String(b.time || '09:00').padStart(5, '0'); if (toMin(t) < 0 || toMin(t) >= 1440) return json(res, 400, { error: 'Time like 09:00' }); const days = (Array.isArray(b.days) ? b.days : BRIEF_DEF.days).map(Number).filter(d => d >= 0 && d <= 6); s.brief = { on: b.on !== false, time: t, days: [...new Set(days)].sort(), smart: b.smart !== false, guests: b.guests !== false }; writeJSON(SETTINGS_FILE, s); return json(res, 200, { ok: true }); } // v3.10 rev Z
+        if (b.action === 'health') { const t = String(b.time || '08:47').padStart(5, '0'); if (toMin(t) < 0 || toMin(t) >= 1440) return json(res, 400, { error: 'Time like 08:47' }); const dw = Number(b.dow); s.health = { on: b.on !== false, dow: dw >= 0 && dw <= 6 ? dw : 1, time: t }; writeJSON(SETTINGS_FILE, s); return json(res, 200, { ok: true }); } // v3.10 rev Z
         if (b.action === 'report') { const t = String(b.time || '08:00'); if (toMin(t) < 0 || toMin(t) >= 1440) return json(res, 400, { error: 'Time like 08:00' }); s.report = { on: b.on !== false, time: t.padStart(5, '0') }; writeJSON(SETTINGS_FILE, s); return json(res, 200, { ok: true }); } // v3.6
         if (b.action === 'hcPing') { // v3.5 Healthchecks.io ping URL (stays in iCloud settings, never in git)
           const u = String(b.url || '').trim(); if (u && !/^https:\/\/(hc-ping\.com|hchk\.io)\/[A-Za-z0-9_\-\/]+$/.test(u)) return json(res, 400, { error: 'Paste the Ping URL from healthchecks.io (starts with https://hc-ping.com/)' });

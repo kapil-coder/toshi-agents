@@ -13,7 +13,7 @@
 <meta name="theme-color" content="#16202f">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&family=Manrope:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap">
 <style>
-/* Toshi Bot Chat App v3.10 rev Y (16-12-2026). Same look as the approved mock. */
+/* Toshi Bot Chat App v3.10 rev Z (17-12-2026). Same look as the approved mock. */
 :root{
   --bg:#eef1f6; --surface:#ffffff; --surface-2:#f4f6fa; --line:#d9deea;
   --fg:#16202f; --muted:#5d6a80; --accent:#e58a1f; --accent-ink:#ffffff;
@@ -120,6 +120,7 @@ mark.fm.cur{outline:2px solid #e0a92e;background:rgba(245,195,59,.9)}
 .m .sreq{border-color:#e0a92e;background:rgba(224,169,46,.09)}
 .m .sgap{border-color:#6b4fb3;background:rgba(107,79,179,.08)}
 .m .sfail{border-color:#c9473f;background:rgba(201,71,63,.08)}
+.inboxbtn{border-radius:999px!important;font-weight:600;color:#b45309!important;border-color:#f59e0b!important;background:rgba(245,158,11,.12)!important}.ibx .tabs{margin:0 0 10px}.ibx .card{border:1px solid var(--line,#ddd);border-radius:12px;padding:10px 12px;margin:8px 0}.ibx .top{display:flex;justify-content:space-between;gap:8px;font-size:12.5px;opacity:.75}.ibx code{display:block;white-space:pre-wrap;word-break:break-all;font-size:12px;margin:6px 0;max-height:160px;overflow:auto}.ibx .what{margin:4px 0}
 .teamchip{border-radius:999px!important;font-size:12px!important}.teamchip.on{color:#1f9d6e;border-color:#34c38f!important;background:rgba(52,195,143,.12)!important}
 .teambox{position:fixed;left:50%;transform:translateX(-50%);bottom:12px;z-index:61;width:min(440px,calc(100% - 24px));background:var(--surface);color:var(--fg);border:2px solid var(--accent);border-radius:16px;padding:10px 12px;box-shadow:0 8px 28px rgba(0,0,0,.25);font-size:14px}
 .teambox .th{display:flex;align-items:center;gap:6px}.teambox .th b{flex:1}.teambox .tms{max-height:min(46vh,340px);overflow:auto;display:flex;flex-direction:column;gap:6px;margin:8px 0;padding:4px}
@@ -394,6 +395,7 @@ label:has(> input[type=checkbox]:checked){color:var(--fg)}
         <div class="headbtns">
           <button class="ghost teamchip" id="teamBtn" type="button" hidden></button>
           <div class="mode" role="group" aria-label="Personality"><button id="fun">Fun</button><button id="pro" class="on">Pro</button></div>
+          <button class="ghost inboxbtn" id="inboxBtn" type="button" title="Sab bots ke Haan cards (Haan inbox)" hidden>🙏 <span id="inboxN">0</span></button>
           <button class="ghost" id="liveBtn" title="Live view of the Mac mini screen">🔴 Live</button>
           <button class="ghost" id="watch" title="Control the Mac mini screen (VNC)">🖥 Watch</button>
           <button class="ghost" id="filesBtn" title="This bot's files">📁</button>
@@ -494,6 +496,16 @@ label:has(> input[type=checkbox]:checked){color:var(--fg)}
   </div>
 </div>
 
+<div class="overlay" id="inboxBox" hidden>
+  <div class="sheet ibx" role="dialog" aria-label="Haan inbox" style="width:min(620px,100%)">
+    <header><b>🙏 Haan inbox (sab bots)</b><button class="ghost" id="closeInbox" type="button">Close</button></header>
+    <div class="form">
+      <div class="tabs"><button class="on" id="ibTabP" type="button">Pending</button><button id="ibTabD" type="button">Aaj ho gaye</button></div>
+      <div id="ibList"><div class="note">Loading…</div></div>
+      <div class="note">Haan = wahi jo bot ki chat ke Haan card mein hota hai (sirf us ek step ke liye). Bot ki chat khulegi aur kaam wahin chalega.</div>
+    </div>
+  </div>
+</div>
 <div class="overlay" id="watchBox" hidden>
   <div class="sheet" role="dialog" aria-label="Watch Mac screen" style="width:min(560px,100%)">
     <header><b>🖥 Watch the Mac mini screen</b><button class="ghost" id="closeWatch">Close</button></header>
@@ -627,6 +639,15 @@ label:has(> input[type=checkbox]:checked){color:var(--fg)}
       <h4 style="margin:10px 0 0">🖼 Layout (this device)</h4>
       <div class="note">New = phone: bot list + full-screen chat; Mac: thin header. Classic = the old look (v3.7). Each phone / laptop keeps its own choice.</div>
       <div class="btns"><label><input type="radio" name="layout" id="layNew"> New (v3.8)</label> <label><input type="radio" name="layout" id="layClassic"> Classic</label><span class="msg" id="layMsg"></span></div>
+      <h4 style="margin:10px 0 0">☀️ Morning brief</h4>
+      <div class="note">Roz ek message (Mr. C chat + phone): kal kya hua, aapka Haan baaki, aaj ke schedule. Smart: Mr. C 1 chhota run (sirf padhna) — aaj calendar, CRM follow-ups due, zaroori mail. Guests: sirf unke bots ka chhota brief, unke phone par. Kuch naya na ho to 🔕 (push nahi).</div>
+      <div class="btns"><label><input type="checkbox" id="brOn"> ON</label> <input type="text" id="brTime" size="5" value="09:00"> <span id="brDays"></span></div>
+      <div class="btns"><label><input type="checkbox" id="brSmart"> Smart (calendar, CRM, mail)</label> <label><input type="checkbox" id="brGuests"> Guests ko bhi</label></div>
+      <div class="btns"><button class="btn pri" id="brSave" type="button">Save</button><button class="btn" id="brNow" type="button">☀️ Abhi banao</button><span class="msg" id="brMsg"></span></div>
+      <h4 style="margin:10px 0 0">🩺 Weekly health report</h4>
+      <div class="note">Hafte mein ek baar (free, Claude run nahi): runs, failures, kaunse bots ko dhyaan chahiye + fix, connectors, pre-flight, sends / deploys, 14 din se khaali bots. Mr. C chat + phone.</div>
+      <div class="btns"><label><input type="checkbox" id="hrOn"> ON</label> <select id="hrDow"><option value="1">Monday</option><option value="2">Tuesday</option><option value="3">Wednesday</option><option value="4">Thursday</option><option value="5">Friday</option><option value="6">Saturday</option><option value="0">Sunday</option></select> <input type="text" id="hrTime" size="5" value="08:47">
+        <button class="btn pri" id="hrSave" type="button">Save</button><button class="btn" id="hrNow" type="button">🩺 Abhi banao</button><span class="msg" id="hrMsg"></span></div>
       <h4 style="margin:10px 0 0">📊 Daily / weekly report</h4>
       <div class="note">Graphical report with % and change vs 7-day average, in Mr. C's chat (Kholo) + phone note. Weekly every Monday. CRM numbers come from Prabhu Bot's "📊 METRICS+" line.</div>
       <div class="btns"><label><input type="checkbox" id="repOn"> ON</label> <input type="text" id="repTime" size="5" value="08:00"> <button class="btn pri" id="repSave" type="button">Save</button>
@@ -1895,6 +1916,9 @@ async function loadSettings() {
       top.append(ap, rb, pz, rm); it.append(top, rp); gl.append(it);
     }
   }
+  { const b = s.briefView || {}; $('brOn').checked = b.on !== false; $('brTime').value = b.time || '09:00'; $('brSmart').checked = b.smart !== false; $('brGuests').checked = b.guests !== false; // v3.10 rev Z
+    const bd = $('brDays'); bd.replaceChildren(); ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].forEach((n, i) => { const l = el('label'); const c = el('input'); c.type = 'checkbox'; c.value = i; c.checked = (b.days || [1, 2, 3, 4, 5, 6]).includes(i); l.append(c, document.createTextNode(' ' + n + ' ')); bd.append(l); });
+    const h = s.healthView || {}; $('hrOn').checked = h.on !== false; $('hrDow').value = String(h.dow === undefined ? 1 : h.dow); $('hrTime').value = h.time || '08:47'; }
   { const r = Object.assign({ on: true, time: '08:00' }, s.report || {}); $('repOn').checked = r.on; $('repTime').value = r.time; } // v3.6
   showPushDevices(); // v3.10 rev B
   if (s.authView) showAuth(s.authView); // v3.10 rev F
@@ -2194,6 +2218,43 @@ $('fAdd').onclick = () => post('/api/settings', { action: 'addFolder', path: $('
 setTimeout(() => loadSched().catch(() => {}), 800); setInterval(() => { if (!document.hidden) loadSched().catch(() => {}); }, 60000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) poll(); });
 loadAgents();
+
+// ---------- v3.10 rev Z: 🙏 Haan inbox (all bots, one place) + ☀️ brief / 🩺 health settings ----------
+$('brSave').onclick = () => post('/api/settings', { action: 'brief', on: $('brOn').checked, time: $('brTime').value.trim(), days: [...$('brDays').querySelectorAll('input:checked')].map(x => +x.value), smart: $('brSmart').checked, guests: $('brGuests').checked }).then(() => { $('brMsg').textContent = 'Saved ✓'; }).catch(e => { $('brMsg').textContent = e.message; });
+$('brNow').onclick = () => { $('brMsg').textContent = '…'; post('/api/brief', { kind: 'brief' }).then(r => { $('brMsg').textContent = r.smart ? 'Mr. C bana raha hai (1–2 min), Mr. C chat dekhein ✓' : 'Done ✓ (Mr. C chat)'; }).catch(e => { $('brMsg').textContent = e.message; }); };
+$('hrSave').onclick = () => post('/api/settings', { action: 'health', on: $('hrOn').checked, dow: +$('hrDow').value, time: $('hrTime').value.trim() }).then(() => { $('hrMsg').textContent = 'Saved ✓'; }).catch(e => { $('hrMsg').textContent = e.message; });
+$('hrNow').onclick = () => { $('hrMsg').textContent = '… (connectors check, max 1 min)'; post('/api/brief', { kind: 'health' }).then(r => { $('hrMsg').textContent = 'Done ✓ ' + (r.attn ? r.attn + ' bots ko dhyaan' : 'sab theek') + ' (Mr. C chat)'; }).catch(e => { $('hrMsg').textContent = e.message; }); };
+let ibData = { pending: [], done: [] }, ibTab = 'p';
+async function inboxLoad() {
+  if (GUEST) return; try { const r = await fetch('/api/inbox'); if (!r.ok) return; ibData = await r.json(); } catch { return; }
+  const n = ibData.pending.length; $('inboxN').textContent = n; $('inboxBtn').hidden = !n && $('inboxBox').hidden;
+  if (!$('inboxBox').hidden) inboxShow();
+}
+function inboxShow() {
+  const box = $('ibList'); box.replaceChildren(); $('ibTabP').classList.toggle('on', ibTab === 'p'); $('ibTabD').classList.toggle('on', ibTab === 'd');
+  $('ibTabP').textContent = 'Pending ' + ibData.pending.length; $('ibTabD').textContent = 'Aaj ho gaye ' + ibData.done.length;
+  if (ibTab === 'd') { if (!ibData.done.length) box.append(el('div', 'note', 'Aaj abhi kuch nahi.')); for (const d of ibData.done) { const c = el('div', 'card'); const t = el('div', 'top'); t.append(el('span', null, d.name), el('span', null, String(d.at).slice(11))); c.append(t, el('div', 'what', (d.res === 'haan' ? '✅ ' : '❌ ') + d.label)); box.append(c); } return; }
+  if (!ibData.pending.length) { box.append(el('div', 'note', '🎉 Kuch pending nahi.')); return; }
+  for (const it of ibData.pending) {
+    const c = el('div', 'card'); const t = el('div', 'top'); t.append(el('span', null, it.name + (it.by && it.by !== 'Kapil' ? ' · 👥 ' + it.by : '')), el('span', null, String(it.at || '').slice(0, 16))); c.append(t);
+    const btns = el('div', 'btns'), b = (txt, cls, fn) => { const x = el('button', 'btn' + (cls ? ' ' + cls : ''), txt); x.type = 'button'; x.onclick = () => { x.disabled = true; fn(x); }; btns.append(x); };
+    const openChat = () => { $('inboxBox').hidden = true; selectChat(it.agent); };
+    const done = p => p.then(() => inboxLoad()).catch(e => { c.append(el('div', 'err', e.message)); });
+    if (it.kind === 'haan') {
+      for (const x of it.items) { c.append(el('div', 'what', x.label)); if (x.input) c.append(el('code', null, x.input)); if (x.once && x.tool) c.append(el('div', 'note', 'Haan khulega: ' + label(x.tool) + ' (sirf is baar)')); }
+      const tools = it.items.map(x => x.tool).filter(Boolean);
+      b('✅ Haan', 'pri', () => { openChat(); setTimeout(() => send('Haan, approved. Go ahead with exactly what you asked for.', { allowOnce: tools }), 700); });
+      b('❌ Nahi', '', x => { if (!confirm('Pakka skip karein? Bot yeh kaam nahi karega.')) { x.disabled = false; return; } openChat(); setTimeout(() => send('❌ Nahi (Haan card se): do not do that. Skip it and continue or stop.'), 700); });
+    } else if (it.kind === 'submit') { c.append(el('div', 'what', it.label)); b('✅ Haan, submit', 'pri', () => done(post('/api/submitreq', { agent: it.agent, id: it.id, action: 'approve' }))); b('❌ Nahi', '', () => done(post('/api/submitreq', { agent: it.agent, id: it.id, action: 'reject' }))); }
+    else if (it.kind === 'agentupd') { c.append(el('div', 'what', it.label)); b('✅ Haan, lagao', 'pri', () => done(post('/api/agentupd', { agent: it.agent, id: it.id, action: 'apply' }))); b('❌ Nahi', '', () => done(post('/api/agentupd', { agent: it.agent, id: it.id, action: 'skip' }))); }
+    else if (it.kind === 'guestok') { c.append(el('div', 'what', it.label)); b('👍 Theek hai', 'pri', () => done(post('/api/guestapproval', { agent: it.agent, id: it.id, action: 'ok' }))); }
+    b('💬 Chat kholo', '', openChat); c.append(btns); box.append(c);
+  }
+}
+$('inboxBtn').onclick = () => { $('inboxBox').hidden = false; ibTab = 'p'; inboxShow(); inboxLoad(); };
+$('closeInbox').onclick = () => { $('inboxBox').hidden = true; inboxLoad(); };
+$('ibTabP').onclick = () => { ibTab = 'p'; inboxShow(); }; $('ibTabD').onclick = () => { ibTab = 'd'; inboxShow(); };
+if (!GUEST) { setTimeout(inboxLoad, 1500); setInterval(() => { if (!document.hidden) inboxLoad(); }, 20000); }
 </script>
 </body>
 </html>
