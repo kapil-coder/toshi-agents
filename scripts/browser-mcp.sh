@@ -1,5 +1,5 @@
 #!/bin/bash
-# Toshi Bot browser tool launcher v1.2 (18-12-2026)  (TOSHI_START_ONLY=1: just start the hidden browser)
+# Toshi Bot browser tool launcher v1.3 (18-12-2026)  v1.3: passes the profile to browser-tabs.js (reopens WhatsApp after a restart)  (TOSHI_START_ONLY=1: just start the hidden browser)
 # v1.2: a BUSY Chrome (heavy page, e.g. WhatsApp Web) is no longer killed after a 1 s check: 3 s checks, and if it still
 #       listens on its port we wait up to 20 s. Before connecting, old / duplicate tabs are tidied (browser-tabs.js),
 #       because the browser tool attaches to every tab and timed out after 30 s. Log: <output dir>/launcher.log
@@ -35,6 +35,6 @@ printf '%s' "$PORT" > "$P/.toshi-port" 2>/dev/null
 [ "$TOSHI_START_ONLY" = "1" ] && exit 0
 MODE_T=shared; case "$P" in */chrome-profiles/*) MODE_T=own ;; esac
 NODE="${TOSHI_NODE:-node}"; command -v "$NODE" >/dev/null 2>&1 || NODE=/opt/homebrew/bin/node
-[ -f "$(dirname "$0")/browser-tabs.js" ] && "$NODE" "$(dirname "$0")/browser-tabs.js" "$PORT" "$MODE_T" 2>>"$LOG" </dev/null >/dev/null
+[ -f "$(dirname "$0")/browser-tabs.js" ] && "$NODE" "$(dirname "$0")/browser-tabs.js" "$PORT" "$MODE_T" "$P" 2>>"$LOG" </dev/null >/dev/null
 up && note "connect (tool start)" || note "WARNING: Chrome not answering at tool start"
 exec npx -y @playwright/mcp@0.0.83 --cdp-endpoint "http://127.0.0.1:$PORT" --output-dir "$O"
