@@ -13,7 +13,7 @@
 <meta name="theme-color" content="#16202f">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&family=Manrope:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap">
 <style>
-/* Toshi Bot Chat App v3.11 rev C (18-12-2026). Same look as the approved mock. */
+/* Toshi Bot Chat App v3.11 rev D (18-12-2026). Same look as the approved mock. */
 :root{
   --bg:#eef1f6; --surface:#ffffff; --surface-2:#f4f6fa; --line:#d9deea;
   --fg:#16202f; --muted:#5d6a80; --accent:#e58a1f; --accent-ink:#ffffff;
@@ -673,7 +673,7 @@ label:has(> input[type=checkbox]:checked){color:var(--fg)}
       <div class="note">Put a bot in a group with its "Group" box below. Delete a group = its bots go back to the main list (bots are not deleted).</div>
       <h4 style="margin:10px 0 0">My agents</h4>
       <div class="list" id="agentList"></div>
-      <div class="note">Order is automatic: Mr. C on top, then ⭐ pinned bots, then all others A→Z (inside groups too). Delete moves the agent to an archive folder (not lost). Its chat history stays in iCloud. Built-in agents can't be deleted.</div>
+      <div class="note">Order is automatic: Mr. C on top, then ⭐ pinned bots, then all others A→Z. Groups A→Z too. Delete moves the agent to an archive folder (not lost). Its chat history stays in iCloud. Built-in agents can't be deleted.</div>
       <h4 style="margin:10px 0 0">Approved for all bots</h4>
       <div class="list" id="allowAllList"></div>
       <h4 style="margin:10px 0 0">Mac folders agents may use</h4>
@@ -2089,7 +2089,6 @@ function loadGroupList() {
   if (!groups.length) box.append(el('div', 'note', 'No groups yet.'));
   for (const g of groups) {
     const it = el('div', 'item'), top = el('div', 'top'); const n = agents.filter(a => a.group === g.id).length;
-    for (const [ic, dir] of [['▲', -1], ['▼', 1]]) { const mv = el('button', 'btn mv', ic); mv.type = 'button'; mv.title = dir < 0 ? 'Move up' : 'Move down'; mv.onclick = () => post('/api/settings', { action: 'groupMove', gid: g.id, dir }).then(() => loadAgents().then(loadSettings)).catch(() => {}); top.append(mv); }
     top.append(el('b', null, '📂 ' + g.name), el('span', 'meta', n + ' bot' + (n === 1 ? '' : 's')));
     const rn = el('button', 'btn', 'Rename'); rn.type = 'button';
     rn.onclick = () => { const v = prompt('New name for the group', g.name); if (v && v.trim()) post('/api/settings', { action: 'groupRename', gid: g.id, name: v.trim() }).then(() => loadAgents().then(loadSettings)).catch(e => { $('groupMsg').textContent = e.message; }); };

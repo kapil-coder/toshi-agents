@@ -499,6 +499,8 @@ const fails = []; const check = (ok, what) => { console.log((ok ? '  ✓ ' : '  
       const rest = al.slice(1), pin = rest.filter(a => a.pinned), oth = rest.filter(a => !a.pinned);
       check(al[0].id === 'mr-c' && rest.findIndex(a => !a.pinned) >= pin.length && sorted(pin) && sorted(oth), 'Order: Mr. C first, pinned A→Z, others A→Z (v3.11 rev C)');
       check(await p.locator('#agentList button.mv').count() === 0, 'Settings: no ▲ ▼ for bots (auto A→Z)'); }
+    { const gn = (await p.evaluate(() => fetch('/api/groups').then(r => r.json()))).map(g => g.name.toLowerCase());
+      check(gn.every((v, i, x) => !i || x[i - 1].localeCompare(v, 'en', { numeric: true }) <= 0) && await p.locator('#groupList button.mv').count() === 0, 'Groups A→Z, no ▲ ▼ (v3.11 rev D)'); }
     await p.locator('#agentList button', { hasText: '👁 Watch' }).first().click(); await p.waitForTimeout(300);
     check(await p.locator('#agentList .watchbox').count() === 1, 'Settings: 👁 Watch panel opens');
     await p.evaluate(() => openAdd()); await p.waitForTimeout(300);

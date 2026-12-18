@@ -9,7 +9,7 @@ const path = require('path');
 const os = require('os');
 const { spawn, execFile } = require('child_process');
 
-const VERSION = 'v3.11 rev C';
+const VERSION = 'v3.11 rev D';
 const PORT = Number(process.env.PORT || 3737);
 const HOST = process.env.HOST || '127.0.0.1'; // local only; use Tailscale later for MacBook/iPhone
 const PROJECT = path.resolve(__dirname, '..');
@@ -1990,7 +1990,7 @@ const server = http.createServer(async (req, res) => {
         const list = listAgents().map(a => ({ ...a, ...inboxInfo(a.id), group: groupOf(a.id), busy: running.has(a.id), unread: !!loadChat(a.id).unread, icon: icons[a.id] || '', pinned: pins.includes(a.id),
           photo: ['png', 'jpg', 'jpeg', 'webp'].some(e => fs.existsSync(path.join(adir, a.id + '.' + e))) }));
         return json(res, 200, G ? orderedAgents(list).filter(a => (G.bots || []).includes(a.id)).map(a => ({ ...a, pinned: false, group: '' })) : orderedAgents(list)); }
-    if (req.method === 'GET' && url.pathname === '/api/groups') return G ? json(res, 200, []) : json(res, 200, getGroups().map(g => ({ ...g, busy: running.has(g.id), unread: !!loadChat(g.id).unread })));
+    if (req.method === 'GET' && url.pathname === '/api/groups') return G ? json(res, 200, []) : json(res, 200, getGroups().slice().sort(byName).map(g => ({ ...g, busy: running.has(g.id), unread: !!loadChat(g.id).unread })));
     if (req.method === 'POST' && url.pathname === '/api/feedback') { // v2.1 👍 / 👎 (+ optional lesson into the bot's memory)
       const b = await readBody(req); if (!validAgent(b.agent)) return json(res, 404, { error: 'Unknown agent' });
       const vote = b.vote === 'down' ? 'down' : 'up', reason = String(b.reason || '').replace(/[\r\n]+/g, ' ').trim().slice(0, 300);
