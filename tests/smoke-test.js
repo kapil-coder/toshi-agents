@@ -73,7 +73,7 @@ fs.writeFileSync(path.join(tmp, 'icloud', 'app-settings.json'), JSON.stringify(f
 }
 const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'toshi-bin-')); fs.copyFileSync(path.join(ROOT, 'tests', 'fake-claude.sh'), path.join(bin, 'claude')); fs.chmodSync(path.join(bin, 'claude'), 0o755);
 const PORT = 3990 + Math.floor(Math.random() * 9);
-const srv = spawn('node', ['chat-app/server.js'], { cwd: tmp, env: { ...process.env, PORT: String(PORT), PATH: bin + ':' + process.env.PATH, HOME: tmp, TOSHI_WATCH_MS: '2000', TOSHI_UPTIME_MS: '2000', TOSHI_RETRY_MS: '1000', TOSHI_RESUME_MS: '1500', TOSHI_TEST_LOGIN: 'kapil@test.in', TOSHI_NET_PROBE: 'http://127.0.0.1:' + PORT + '/manifest.json', TOSHI_GLOOK_MS: '1', TOSHI_DEPLOY_CHECK_MS: '300' } });
+const srv = spawn('node', ['chat-app/server.js'], { cwd: tmp, env: { ...process.env, PORT: String(PORT), PATH: bin + ':' + process.env.PATH, HOME: tmp, TOSHI_WATCH_MS: '2000', TOSHI_UPTIME_MS: '2000', TOSHI_RETRY_MS: '1000', TOSHI_BROWSER_RETRY_MS: '1000', TOSHI_RESUME_MS: '1500', TOSHI_TEST_LOGIN: 'kapil@test.in', TOSHI_NET_PROBE: 'http://127.0.0.1:' + PORT + '/manifest.json', TOSHI_GLOOK_MS: '1', TOSHI_DEPLOY_CHECK_MS: '300' } });
 let srvErr = ''; srv.stderr.on('data', d => srvErr += d);
 const fails = []; const check = (ok, what) => { console.log((ok ? '  ✓ ' : '  ✗ ') + what); if (!ok) fails.push(what); };
 { // v3.8 rev D: the Update app safety check of OLD versions reads the FIRST <script> only: it must be the main page script
@@ -538,6 +538,12 @@ const fails = []; const check = (ok, what) => { console.log((ok ? '  ✓ ' : '  
     fc = await p.evaluate(() => fetch('/api/chat?agent=investor-desk').then(r => r.json()));
     check(fc.messages.some(m => m.who === 'me' && /Auto-retry/.test(m.text)), 'Network error: auto-retry runs once');
     check(fc.messages.filter(m => m.who === 'me' && /Auto-retry/.test(m.text)).length === 1, 'Auto-retry only once');
+    // v3.11 rev B: browser-connect failure in a scheduled run -> no red push first time, quiet auto-retry
+    await api('/api/schedules', { agent: 'mr-c', times: '03:11', days: [], task: 'browserfailtest' });
+    await api('/api/schedules', { action: 'run', id: await schedIdOf('browserfailtest') }); await p.waitForTimeout(8000);
+    { const bc = await p.evaluate(() => fetch('/api/chat?agent=mr-c').then(r => r.json()));
+      const bf = bc.fails.filter(x => /browser connect/.test(x.reason));
+      check(bf.length >= 1 && bc.messages.filter(m => m.who === 'me' && /Auto-retry/.test(m.text)).length === 1, 'Browser connect fail: quiet auto-retry once (v3.11 rev B)'); }
     await p.evaluate(() => selectChat('mr-c')); await p.waitForTimeout(600);
     // v3.8 rev C: Excel preview without LibreOffice (values, dd-mm-yyyy dates)
     const xp = await p.evaluate(() => fetch('/api/file?agent=linkedin-desk&path=icloud/linkedin-desk/work/deals.xlsx&preview=1').then(async r => [r.status, r.headers.get('content-type'), await r.text()]));

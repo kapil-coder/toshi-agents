@@ -9,7 +9,7 @@ const path = require('path');
 const os = require('os');
 const { spawn, execFile } = require('child_process');
 
-const VERSION = 'v3.11 rev A';
+const VERSION = 'v3.11 rev B';
 const PORT = Number(process.env.PORT || 3737);
 const HOST = process.env.HOST || '127.0.0.1'; // local only; use Tailscale later for MacBook/iPhone
 const PROJECT = path.resolve(__dirname, '..');
@@ -1072,6 +1072,7 @@ const plainText = t => String(t || '').replace(/```[\s\S]*?```/g, ' ').replace(/
 function pushReply(agent, text, opts) { // a bot finished: send its real answer, unless Kapil is looking at that chat right now
   if (opts.meta && opts.meta.pre) return;
   if (/^\s*(?:\*\*)?NO[_ ]?NEW\b/i.test(String(text)) || /^\s*🔕/.test(String(text))) return; // v3.10 rev D: nothing new / quiet run -> no phone alert
+  if (/🔴 (Run failed|Pre-check failed) \[f:/.test(String(text)) && !opts.guest) return; // v3.11 rev B: the red failure has its own single push (notify), not two
   const t = plainText(text); if (!t) return;
   const gLooking = n => Date.now() - ((presence.get(agent) || new Map()).get(n) || 0) < (Number(process.env.TOSHI_GLOOK_MS) || 20000);
   if (opts.guest) { if (!gLooking(opts.guest)) webPush(agentName(agent) + (opts.review ? ' · 🔍 ISA review' : ' · done ✅'), t, agent, { guest: opts.guest }); return; } // v3.10 rev W: the guest's own task / review → only the guest's phone
@@ -1134,9 +1135,10 @@ function startRun(agent, text, opts, onEvent, meta = {}) {
       cc.unread = true; saveChat(agent, cc);
       if (fail && opts._authFail) { /* v3.10 rev F: authFailed() already sent the one red push of the day */ }
       else if (fail) {
-        notify((meta.pre ? '🔴 Pre-check: ' + agentName(agent) + ' blocked' : '🔴 ' + agentName(agent) + ' ruka'), fail.reason.slice(0, 110) + (fail.fix ? ' · Fix: ' + fail.fix.slice(0, 80) : ''));
-        if (!meta.retry && !meta.pre && opts.kind === 'schedule' && NET_ERR.test(fail.reason) && !NO_RETRY.test(fail.reason)) {
-          const at = Date.now() + RETRY_MS, l = readJSON(RETRY_FILE, []); l.push({ at, agent, text, time: meta.time || '', failId: fail.id }); writeJSON(RETRY_FILE, l);
+        const quiet = !meta.retry && !meta.pre && opts.kind === 'schedule' && BROWSER_ERR.test(fail.reason) && !NO_RETRY.test(fail.reason); // v3.11 rev B: first browser-connect failure = no red push, quiet retry in 2 min
+        if (!quiet) notify((meta.pre ? '🔴 Pre-check: ' + agentName(agent) + ' blocked' : '🔴 ' + agentName(agent) + ' ruka'), fail.reason.slice(0, 110) + (fail.fix ? ' · Fix: ' + fail.fix.slice(0, 80) : ''));
+        if (!meta.retry && !meta.pre && opts.kind === 'schedule' && (quiet || NET_ERR.test(fail.reason)) && !NO_RETRY.test(fail.reason)) {
+          const at = Date.now() + (quiet ? BROWSER_RETRY_MS : RETRY_MS), l = readJSON(RETRY_FILE, []); l.push({ at, agent, text, time: meta.time || '', failId: fail.id }); writeJSON(RETRY_FILE, l);
           const c3 = loadChat(agent), f3 = (c3.fails || []).find(x => x.id === fail.id); if (f3) { f3.status = 'retrying'; f3.retryAt = new Date(at).toLocaleTimeString('en-GB', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit' }); saveChat(agent, c3); }
           notify('🔁 ' + agentName(agent) + ': auto-retry', 'Network error. Trying once more in 30 min.');
         }
@@ -1150,6 +1152,7 @@ function startRun(agent, text, opts, onEvent, meta = {}) {
 const NET_ERR = /network|connection|ECONN|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|socket|timed? ?out|fetch failed|\b50[234]\b|unreachable|internet|offline/i;
 const NO_RETRY = /login|log in|logged out|sign ?in|captcha|warning|restricted|verify|blocked|limit/i;
 const RETRY_FILE = path.join(ICLOUD, 'retries.json'), RETRY_MS = Number(process.env.TOSHI_RETRY_MS) || 30 * 60e3;
+const BROWSER_ERR = /browser|chrome|\bport \d{4}\b|cdp|playwright|devtools/i, BROWSER_RETRY_MS = Number(process.env.TOSHI_BROWSER_RETRY_MS) || 2 * 60e3; // v3.11 rev B: browser tool could not connect -> quiet retry in 2 min (launcher v1.2 tidies tabs first)
 function newFail(agent, c, meta, reason, fix, task) {
   meta = meta || {}; const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
   const f = { id, reason: String(reason).slice(0, 300), fix: String(fix || '').slice(0, 300), task: String(task || '').slice(0, 4000), time: meta.time || '', pre: !!meta.pre, label: meta.label || '', at: stamp(), status: 'new' };
