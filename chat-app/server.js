@@ -9,7 +9,7 @@ const path = require('path');
 const os = require('os');
 const { spawn, execFile } = require('child_process');
 
-const VERSION = 'v3.11 rev B';
+const VERSION = 'v3.11 rev C';
 const PORT = Number(process.env.PORT || 3737);
 const HOST = process.env.HOST || '127.0.0.1'; // local only; use Tailscale later for MacBook/iPhone
 const PROJECT = path.resolve(__dirname, '..');
@@ -393,10 +393,10 @@ async function protectRepo(agent) {
   } catch {} finally { protecting = false; }
 }
 
-// ---------- v1.9 bot order: Mr. C always first, then pinned, then Kapil's order ----------
+// ---------- v3.11 rev C bot order: Mr. C always first, then pinned A→Z, then all others A→Z (by name) ----------
+const byName = (x, y) => String(x.name || x.id).localeCompare(String(y.name || y.id), 'en', { sensitivity: 'base', numeric: true }) || String(x.id).localeCompare(String(y.id));
 function orderedAgents(list) {
-  const ord = getSettings().order || []; const pos = id => { const i = ord.indexOf(id); return i < 0 ? 1e6 : i; };
-  const rest = list.filter(a => a.id !== 'mr-c').map((a, k) => ({ a, k })).sort((x, y) => pos(x.a.id) - pos(y.a.id) || x.k - y.k).map(x => x.a);
+  const rest = list.filter(a => a.id !== 'mr-c').slice().sort(byName);
   return [...list.filter(a => a.id === 'mr-c'), ...rest.filter(a => a.pinned), ...rest.filter(a => !a.pinned)];
 }
 

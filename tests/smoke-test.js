@@ -492,12 +492,13 @@ const fails = []; const check = (ok, what) => { console.log((ok ? '  ✓ ' : '  
     await p.locator('#usageBox .wkseg button', { hasText: 'By bot' }).click(); await p.waitForTimeout(200);
     check((await p.locator('#usageBox .wkrow').count()) >= 2, 'Weekly usage: by bot');
     check(await p.isChecked('#zohoDrafts'), 'Settings: Zoho Books drafts ON by default');
-    // v1.9 order: move LinkedIn Desk up -> first after Mr. C (it is ungrouped again after group test? ensure ungrouped)
     await p.evaluate(() => fetch('/api/settings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'agentGroup', id: 'linkedin-desk', gid: '' }) }));
-    for (let k = 0; k < 3; k++) { await p.evaluate(() => fetch('/api/settings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'move', id: 'linkedin-desk', dir: -1 }) })); }
-    const ids = await p.evaluate(() => fetch('/api/agents').then(r => r.json()).then(l => l.map(a => a.id)));
-    check(ids[0] === 'mr-c' && ids[1] === 'linkedin-desk', 'Order: Mr. C first, moved bot goes up');
-    check(await p.locator('#agentList button.mv').count() >= 2, 'Settings: ▲ ▼ buttons show');
+    // v3.11 rev C order: Mr. C first, pinned A→Z, then others A→Z; no ▲▼ buttons for bots
+    { const al = await p.evaluate(() => fetch('/api/agents').then(r => r.json()));
+      const nm = l => l.map(a => a.name.toLowerCase()), sorted = l => nm(l).every((v, i, x) => !i || x[i - 1].localeCompare(v, 'en', { numeric: true }) <= 0);
+      const rest = al.slice(1), pin = rest.filter(a => a.pinned), oth = rest.filter(a => !a.pinned);
+      check(al[0].id === 'mr-c' && rest.findIndex(a => !a.pinned) >= pin.length && sorted(pin) && sorted(oth), 'Order: Mr. C first, pinned A→Z, others A→Z (v3.11 rev C)');
+      check(await p.locator('#agentList button.mv').count() === 0, 'Settings: no ▲ ▼ for bots (auto A→Z)'); }
     await p.locator('#agentList button', { hasText: '👁 Watch' }).first().click(); await p.waitForTimeout(300);
     check(await p.locator('#agentList .watchbox').count() === 1, 'Settings: 👁 Watch panel opens');
     await p.evaluate(() => openAdd()); await p.waitForTimeout(300);
