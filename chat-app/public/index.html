@@ -13,7 +13,7 @@
 <meta name="theme-color" content="#16202f">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&family=Manrope:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap">
 <style>
-/* Toshi Bot Chat App v3.11 rev F (19-12-2026). Same look as the approved mock. */
+/* Toshi Bot Chat App v3.11 rev G (19-12-2026). Same look as the approved mock. */
 :root{
   --bg:#eef1f6; --surface:#ffffff; --surface-2:#f4f6fa; --line:#d9deea;
   --fg:#16202f; --muted:#5d6a80; --accent:#e58a1f; --accent-ink:#ffffff;
@@ -162,6 +162,8 @@ body.guest .app{grid-template-columns:240px minmax(0,1fr)}
 .watchbox{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;margin-top:8px;padding:8px;border:1px dashed var(--line);border-radius:8px;font-size:12.5px}
 .watchbox .note{flex-basis:100%}
 .icw{position:relative;flex:none;display:block}
+.icw .tbadge{position:absolute;left:-6px;top:-6px;min-width:19px;height:19px;padding:0 3px;border-radius:10px;background:#1f9d6e;color:#fff;border:2px solid var(--surface-2);display:grid;place-items:center;font-size:10px;font-weight:700;line-height:1;z-index:1}
+.teambox .tm .rr{display:block;font-size:10px;opacity:.7;text-align:right}.teambox .tm .rr.ok{color:#1f9d6e;opacity:1}
 .icw .bbadge{position:absolute;right:-5px;bottom:-5px;width:19px;height:19px;border-radius:50%;background:#6b4fb3;border:2px solid var(--surface-2);display:grid;place-items:center;font-size:10px;line-height:1;z-index:1}
 .agent small.inb{color:#6b4fb3}
 .agent .rt{margin-left:auto;display:flex;flex-direction:column;align-items:flex-end;gap:4px;font-size:10.5px;color:var(--muted);flex:none}
@@ -843,6 +845,7 @@ function sideState(b, a) {
   const working = busyAgents.has(a.id) || a.busy, unread = a.unread && a.id !== cur;
   b.classList.toggle('work', !!working);
   const w = b.querySelector('.icw'), old = w && w.querySelector('.bbadge'); if (old) old.remove();
+  { const ot = w && w.querySelector('.tbadge'); if (ot) ot.remove(); if (w && a.teamUnread) { const tb = el('span', 'tbadge', '💬' + a.teamUnread); tb.title = a.teamUnread + ' naya team message'; w.append(tb); } } // v3.11 rev G
   if (w && unread && a.inKind === 'bot') { const bd = el('span', 'bbadge', '🤖'); bd.title = 'Work from ' + a.inFrom; w.append(bd); }
   const sm = b.children[1] && b.children[1].querySelector('small');
   if (sm) {
@@ -1134,6 +1137,7 @@ async function loadAgentsQuiet() {
   document.querySelectorAll('#side .agent[data-id]').forEach(b => {
     const a = list.find(x => x.id === b.dataset.id); if (!a) return; sideState(b, a);
   });
+  teamTingCheck(Math.max(0, ...list.map(a => a.teamLast || 0)));
 }
 async function loadChatMeta() { const d = await (await fetch('/api/chat?agent=' + encodeURIComponent(cur))).json(); $('allowList').textContent = d.allow.length ? d.allow.map(label).join(', ') : 'None yet'; }
 
@@ -1232,11 +1236,14 @@ function showTeam(t) {
   b.textContent = (live.length ? '🟢 ' + live.join(', ') + ' live' : '') + (live.length && off.length ? ' · ' : '') + (off.length ? '⚪ ' + off.map(p => p.name).join(', ') + ' offline' : '') + ' · 💬' + (teamInfo.unread ? ' (' + teamInfo.unread + ')' : '');
   b.title = teamInfo.people.map(p => p.name + ': ' + (p.live ? 'live' : 'offline, ' + seenTxt(p.seenAt))).join('\n') + '\nTeam chat (bot ko nahi jaata)';
   if (!$('teamBox').hidden) teamStatus();
+  if (teamInfo.unread && teamInfo.lastTs) { teamTingCheck(teamInfo.lastTs); const k = cur + ':' + teamInfo.lastTs; if ($('teamBox').hidden && teamAutoKey !== k) { teamAutoKey = k; openTeam(); } } // v3.11 rev G: new team message -> box opens by itself
 }
+let teamAutoKey = '', teamTingTs = Date.now();
+function teamTingCheck(ts) { if (!ts || ts <= teamTingTs) return; teamTingTs = ts; try { const C = window.AudioContext || window.webkitAudioContext, ac = new C(), o = ac.createOscillator(), g = ac.createGain(); o.type = 'sine'; o.frequency.value = 880; g.gain.setValueAtTime(0.0001, ac.currentTime); g.gain.exponentialRampToValueAtTime(0.25, ac.currentTime + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, ac.currentTime + 0.35); o.connect(g).connect(ac.destination); o.start(); o.stop(ac.currentTime + 0.4); } catch {} }
 async function teamLoad() {
   const a = cur; const d = await (await fetch('/api/teamchat?agent=' + encodeURIComponent(a) + actQ())).json(); if (a !== cur || d.error) return;
   const box = $('teamMsgs'), atEnd = box.scrollHeight - box.scrollTop - box.clientHeight < 40;
-  box.replaceChildren(...(d.msgs.length ? d.msgs.map(m => { const x = el('div', 'tm' + (m.from === d.me ? ' mine' : '')); x.append(el('span', 'byl', m.from + ' · ' + m.at), document.createTextNode(m.text)); return x; }) : [el('div', 'note', 'Abhi koi message nahi. Yahan likha bot ko nahi jaata.')]));
+  box.replaceChildren(...(d.msgs.length ? d.msgs.map(m => { const x = el('div', 'tm' + (m.from === d.me ? ' mine' : '')); x.append(el('span', 'byl', m.from + ' · ' + m.at), document.createTextNode(m.text)); if (m.from === d.me && d.reads) { const rs = Object.values(d.reads), ok = rs.length && rs.every(v => v >= m.ts); x.append(el('span', 'rr' + (ok ? ' ok' : ''), ok ? '✓✓ dekha' : '✓ abhi nahi dekha')); } return x; }) : [el('div', 'note', 'Abhi koi message nahi. Yahan likha bot ko nahi jaata.')]));
   if (atEnd) box.scrollTop = box.scrollHeight;
   if (d.team) showTeam(d.team); teamStatus();
   $('teamTitle').textContent = '💬 ' + [d.me, ...(d.team ? d.team.people.map(p => p.name) : [])].join(' ↔ ');

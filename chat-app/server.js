@@ -9,7 +9,7 @@ const path = require('path');
 const os = require('os');
 const { spawn, execFile } = require('child_process');
 
-const VERSION = 'v3.11 rev F';
+const VERSION = 'v3.11 rev G';
 const PORT = Number(process.env.PORT || 3737);
 const HOST = process.env.HOST || '127.0.0.1'; // local only; use Tailscale later for MacBook/iPhone
 const PROJECT = path.resolve(__dirname, '..');
@@ -569,7 +569,7 @@ function applyAgentUpdate(agent, id, action) {
 }
 
 // ---------- v3.10 rev M: team live on a bot (Kapil + guests): who is on this chat now, and a team chat that never goes to the bot ----------
-const LIVE_MS = Number(process.env.TOSHI_LIVE_MS) || 2 * 60e3;
+const LIVE_MS = Number(process.env.TOSHI_LIVE_MS) || 2 * 60e3, TEAM_PUSH_MS = Number(process.env.TOSHI_TEAM_PUSH_MS) || 60e3;
 const presence = new Map(); // agent -> Map(name -> last time that person had this bot's chat open)
 const TEAM_DIR = path.join(ICLOUD, 'team-chat');
 function teamPeople(agent) { // Kapil + active guests who have this bot
@@ -584,7 +584,7 @@ function teamView(agent, me) {
   const people = teamPeople(agent); if (!people.includes(me)) return null;
   const p = presence.get(agent) || new Map(), t = loadTeam(agent), lastRead = (t.read || {})[me] || 0;
   return { me, people: people.filter(n => n !== me).map(n => ({ name: n, live: Date.now() - (p.get(n) || 0) < LIVE_MS, seenAt: p.get(n) || 0 })),
-    unread: (t.msgs || []).filter(m => m.from !== me && m.ts > lastRead).length };
+    unread: (t.msgs || []).filter(m => m.from !== me && m.ts > lastRead).length, lastTs: Math.max(0, ...(t.msgs || []).filter(m => m.from !== me && m.ts > lastRead).map(m => m.ts)) };
 }
 function teamPost(agent, me, text) {
   const people = teamPeople(agent); if (!people.includes(me)) return { code: 403, error: 'Is bot par team chat nahi hai.' };
@@ -595,6 +595,8 @@ function teamPost(agent, me, text) {
   fs.mkdirSync(TEAM_DIR, { recursive: true }); writeJSON(teamFile(agent), t);
   const p = presence.get(agent) || new Map();
   if (me !== 'Kapil' && Date.now() - (p.get('Kapil') || 0) >= LIVE_MS) notify('💬 ' + me + ' (' + agentName(agent) + ')', text.slice(0, 160), { agent }); // Kapil not on this chat: phone push
+  const wasLive = people.filter(n => n !== me && Date.now() - (p.get(n) || 0) < LIVE_MS); // v3.11 rev G: live but not reading -> push after 1 min
+  if (wasLive.length) setTimeout(() => { const r = loadTeam(agent).read || {}; for (const n of wasLive) if ((r[n] || 0) < ts) { if (n === 'Kapil') notify('💬 ' + me + ' (' + agentName(agent) + ')', text.slice(0, 160), { agent }); else webPush('💬 ' + me + ' (Team Live · ' + agentName(agent) + ')', text.slice(0, 160), agent, { guest: n }); } }, TEAM_PUSH_MS);
   for (const n of people) if (n !== me && n !== 'Kapil' && Date.now() - (p.get(n) || 0) >= LIVE_MS) webPush('💬 ' + me + ' (Team Live · ' + agentName(agent) + ')', text.slice(0, 160), agent, { guest: n }); // v3.10 rev W: the guest's own phone
   return { code: 200 };
 }
@@ -1987,7 +1989,7 @@ const server = http.createServer(async (req, res) => {
     }
     if (req.method === 'GET' && url.pathname === '/api/agents') { const icons = getSettings().icons || {}; const adir = path.join(STORE, 'avatars');
         const pins = getSettings().pins || []; // v1.7: pinned bots first
-        const list = listAgents().map(a => ({ ...a, ...inboxInfo(a.id), group: groupOf(a.id), busy: running.has(a.id), unread: !!loadChat(a.id).unread, icon: icons[a.id] || '', pinned: pins.includes(a.id),
+        const list = listAgents().map(a => ({ ...a, ...inboxInfo(a.id), group: groupOf(a.id), busy: running.has(a.id), unread: !!loadChat(a.id).unread, icon: icons[a.id] || '', pinned: pins.includes(a.id), ...(tv => tv && tv.unread ? { teamUnread: tv.unread, teamLast: tv.lastTs } : {})(teamView(a.id, G ? G.name : 'Kapil')),
           photo: ['png', 'jpg', 'jpeg', 'webp'].some(e => fs.existsSync(path.join(adir, a.id + '.' + e))) }));
         return json(res, 200, G ? orderedAgents(list).filter(a => (G.bots || []).includes(a.id)).map(a => ({ ...a, pinned: false, group: '' })) : orderedAgents(list)); }
     if (req.method === 'GET' && url.pathname === '/api/groups') return G ? json(res, 200, []) : json(res, 200, getGroups().slice().sort(byName).map(g => ({ ...g, busy: running.has(g.id), unread: !!loadChat(g.id).unread })));
@@ -2154,7 +2156,7 @@ const server = http.createServer(async (req, res) => {
       if (req.method === 'GET') { const id = url.searchParams.get('agent') || ''; if (!validAgent(id)) return json(res, 404, { error: 'Unknown agent' });
         if (!teamPeople(id).includes(me)) return json(res, 403, { error: 'Is bot par team chat nahi hai.' });
         if (url.searchParams.get('act') === '1') seen(id, me); const t = loadTeam(id); t.read = { ...(t.read || {}), [me]: Date.now() }; fs.mkdirSync(TEAM_DIR, { recursive: true }); writeJSON(teamFile(id), t);
-        return json(res, 200, { me, msgs: (t.msgs || []).slice(-100), team: teamView(id, me) }); }
+        return json(res, 200, { me, msgs: (t.msgs || []).slice(-100), team: teamView(id, me), reads: Object.fromEntries(Object.entries(t.read || {}).filter(([n]) => n !== me && teamPeople(id).includes(n))) }); } // v3.11 rev G: ✓✓ dekha
       if (req.method === 'POST') { const b = req._body || await readBody(req); if (!validAgent(String(b.agent || ''))) return json(res, 404, { error: 'Unknown agent' });
         const r = teamPost(String(b.agent), me, b.text); return json(res, r.code, r.error ? { error: r.error } : { ok: true }); }
     }
