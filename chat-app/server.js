@@ -9,7 +9,7 @@ const path = require('path');
 const os = require('os');
 const { spawn, execFile } = require('child_process');
 
-const VERSION = 'v3.11 rev H';
+const VERSION = 'v3.11 rev I';
 const PORT = Number(process.env.PORT || 3737);
 const HOST = process.env.HOST || '127.0.0.1'; // local only; use Tailscale later for MacBook/iPhone
 const PROJECT = path.resolve(__dirname, '..');
@@ -688,22 +688,23 @@ function buildSnapshot(day) { // numbers for one IST day (normally yesterday)
   for (const t of REPORT.TILES) if (v[t.key] === undefined) v[t.key] = null;
   return { d: day, label: ddmmyyyy(day), made: stamp(), v, notes, raw, crmAt };
 }
-function makeReport(kind) {
+function makeReport(kind, quiet) { // v3.11 rev I: quiet = files + graph data only (no Mr. C note, no push); the ☀️ Morning brief links it
   const day = dayBefore(nowIST().date), snaps = readSnaps().filter(x => x.d !== day), snap = buildSnapshot(day);
   try { fs.mkdirSync(path.dirname(SNAP_FILE), { recursive: true }); fs.writeFileSync(SNAP_FILE, JSON.stringify(snaps.concat([snap]).slice(-70))); } catch {}
   const dir = path.join(ICLOUD, 'shared', 'work', 'reports'); fs.mkdirSync(dir, { recursive: true });
   const name = (kind === 'weekly' ? 'weekly-' : 'daily-') + day + '.html'; fs.writeFileSync(path.join(dir, name), REPORT.render(kind, snap, snaps));
   const line = REPORT.summaryLine(snap, snaps), rel = 'icloud/shared/work/reports/' + name;
+  if (quiet) return { file: rel, line };
   const c = loadChat('mr-c'); c.messages.push({ who: 'bot', text: (kind === 'weekly' ? '📅 Weekly report' : '🌅 Daily report') + ' · ' + snap.label + ' · ' + line + (snap.crmAt ? '' : ' · ⚠️ CRM numbers missing (Prabhu Bot METRICS run)') + '\n' + rel, at: stamp() }); c.unread = true; saveChat('mr-c', c);
   notify('Toshi Bot: ' + (kind === 'weekly' ? 'weekly' : 'daily') + ' report ' + snap.label, line + ' — open Mr. C to see the graphs.');
   return { file: rel, line };
 }
 function reportTick() {
-  const r = Object.assign({ on: true, time: '08:00' }, getSettings().report || {}); if (!r.on) return;
+  const r = Object.assign({ on: true, time: '08:00' }, getSettings().report || {}); // OFF (v3.11 rev I): still made quietly for the graphs + Morning brief
   const n = nowIST(), tm = toMin(r.time); if (tm < 0 || n.min < tm || n.min >= tm + 10) return;
   const st = readJSON(path.join(ICLOUD, 'reports', 'last.json'), {}); if (st.daily === n.date) return;
   st.daily = n.date; try { fs.mkdirSync(path.join(ICLOUD, 'reports'), { recursive: true }); fs.writeFileSync(path.join(ICLOUD, 'reports', 'last.json'), JSON.stringify(st)); } catch {}
-  try { makeReport('daily'); if (n.dow === 1) makeReport('weekly'); } catch (e) { notify('Toshi Bot: report failed', String(e.message).slice(0, 120)); }
+  try { makeReport('daily', !r.on); if (n.dow === 1) makeReport('weekly', !r.on); } catch (e) { notify('Toshi Bot: report failed', String(e.message).slice(0, 120)); }
 }
 setInterval(reportTick, 60e3);
 
@@ -786,12 +787,12 @@ function briefFree() {
     for (const t of s.times || []) { const tm = toMin(t); if (tm < n.min) continue; const lp = pfl[s.agent]; today.push({ tm, line: t + ' ' + agentName(s.agent) + ' · ' + String(s.task).replace(/\s+/g, ' ').slice(0, 50) + (lp ? (lp.ok ? ' 🛫✅' : ' 🛫❌ ' + pfBad(lp).map(i => i.name).join(', ').slice(0, 40)) : '') }); } }
   today.sort((a, b) => a.tm - b.tm);
   const gl = (getSettings().guests || []).filter(g => !g.paused).map(g => { let k = 0, rv = 0; for (const id of g.bots || []) for (const m of (loadChat(id) || {}).messages || []) if (m.who === 'me' && m.by === g.name && String(m.at || '').startsWith(yk)) { k++; if (m.review) rv++; } return k ? '👥 ' + g.name + ': ' + k + ' kaam' + (rv ? ', ' + rv + ' ISA review' : '') : ''; }).filter(Boolean);
-  const snap = readSnaps().find(x => x.d === y);
+  let snap = readSnaps().find(x => x.d === y); if (!snap) { try { makeReport('daily', true); snap = readSnaps().find(x => x.d === y); } catch {} } // v3.11 rev I
   const head = '☀️ Suprabhat Kapil ji · ' + ddmmyyyy(n.date);
   const sum = 'Kal ' + rows.length + ' kaam · aaj ' + today.length + ' schedule · 🙏 ' + inbox.length + ' Haan baaki';
   const L = [head, sum, '', '**✅ Kal kya hua**', '- ' + rows.length + ' runs · ' + (rows.length - err) + ' poore' + (failWho.length ? ' · 🔴 ' + failWho.length + ' fail (' + [...new Set(failWho)].slice(0, 3).join(', ') + ')' : ''),
     '- Emails ' + sc.email + ' · WhatsApp ' + sc.wa + ' · Netlify deploy ' + sc.deploy, ...gl.map(x => '- ' + x)];
-  if (snap) L.push('- 📊 Report: ' + REPORT.summaryLine(snap, readSnaps()));
+  if (snap) L.push('- 📊 Report: ' + REPORT.summaryLine(snap, readSnaps()) + ' · graphs: icloud/shared/work/reports/daily-' + y + '.html');
   L.push('', '**🙏 Aapka Haan baaki** (header mein 🙏 Inbox)'); if (inbox.length) for (const i of inbox.slice(0, 5)) L.push('- ' + i.name + ': ' + String(i.kind === 'haan' ? i.items.map(x => x.label).join('; ') : i.label).replace(/^[🙏📤🤖👥]\s*/u, '').slice(0, 90)); else L.push('- Kuch nahi ✅');
   L.push('', '**⏰ Aaj ke schedule**'); if (today.length) for (const t of today.slice(0, 10)) L.push('- ' + t.line); else L.push('- Aaj koi schedule nahi');
   return { text: L.join('\n'), quiet: !failWho.length && !inbox.length && !today.length, sum, head };
@@ -1010,6 +1011,7 @@ ${f.paused ? 'PAUSED. Do nothing until Kapil says resume.' : 'Active. Work only 
 // ---------- app settings, schedules, notifications (v0.6) ----------
 const STORE = path.dirname(DATA); // iCloud/ToshiAgents (or .data)
 const SETTINGS_FILE = path.join(STORE, 'app-settings.json');
+try { const s0 = readJSON(SETTINGS_FILE, {}); if (!s0.repOffI) { s0.report = { ...(s0.report || { time: '08:00' }), on: false }; s0.repOffI = 1; writeJSON(SETTINGS_FILE, s0); } } catch {} // v3.11 rev I: Kapil 20-12-2026 'Morning brief rakho, purani 08:00 report band karo' (once; he can switch it on again in Settings)
 const SCHED_FILE = path.join(STORE, 'schedules.json');
 const LOCAL_SETTINGS = path.join(PROJECT, '.claude', 'settings.local.json');
 // v1.3 rev D: safe settings. Atomic writes (temp file + rename), a rolling backup of the last 15 versions,

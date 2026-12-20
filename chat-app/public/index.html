@@ -13,7 +13,7 @@
 <meta name="theme-color" content="#16202f">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&family=Manrope:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap">
 <style>
-/* Toshi Bot Chat App v3.11 rev H (20-12-2026). Same look as the approved mock. */
+/* Toshi Bot Chat App v3.11 rev I (20-12-2026). Same look as the approved mock. */
 :root{
   --bg:#eef1f6; --surface:#ffffff; --surface-2:#f4f6fa; --line:#d9deea;
   --fg:#16202f; --muted:#5d6a80; --accent:#e58a1f; --accent-ink:#ffffff;
@@ -652,7 +652,7 @@ label:has(> input[type=checkbox]:checked){color:var(--fg)}
         <button class="btn pri" id="hrSave" type="button">Save</button><button class="btn" id="hrNow" type="button">🩺 Abhi banao</button><span class="msg" id="hrMsg"></span></div>
       <h4 style="margin:10px 0 0">📊 Daily / weekly report</h4>
       <div class="note">Graphical report with % and change vs 7-day average, in Mr. C's chat (Kholo) + phone note. Weekly every Monday. CRM numbers come from Prabhu Bot's "📊 METRICS+" line.</div>
-      <div class="btns"><label><input type="checkbox" id="repOn"> ON</label> <input type="text" id="repTime" size="5" value="08:00"> <button class="btn pri" id="repSave" type="button">Save</button>
+      <div class="btns"><label title="OFF: no Mr. C note / push; graphs still made, link in the ☀️ Morning brief"><input type="checkbox" id="repOn"> ON (push)</label> <input type="text" id="repTime" size="5" value="08:00"> <button class="btn pri" id="repSave" type="button">Save</button>
         <button class="btn" id="repNow" type="button">📊 Daily abhi banao</button><button class="btn" id="repWeek" type="button">📅 Weekly abhi</button><span class="msg" id="repMsg"></span></div>
       <h4 style="margin:10px 0 0">🟢 Uptime watch (Prabhu CRM)</h4>
       <div class="note">Every 15 min the Mac checks these sites (no Claude limit used). Down 2 checks in a row = phone alert; back = alert. One per line: Name | https://…</div>
