@@ -34,7 +34,8 @@ Deno.serve(async (req) => {
       const x = await fetch("https://backend.aisensy.com/campaign/t1/api/v2", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
       resp = (await x.text()).slice(0, 500); status = x.ok && !/"success"\s*:\s*(false|"false")|errorMessage/.test(resp) ? "sent" : "failed";
     }
-    await db.from("crm_whatsapp_log").insert({ module: "toshibot", record_id: null, kind: "tsb_" + String(b.from || "bot").slice(0, 30), campaign, destination: dest, user_name: clean(b.name || "", 60), params, media_path: path || null, status, response: resp, actor_name: "Toshi Bot (Mac mini)" });
+    await db.from("crm_whatsapp_log").insert({ module: "toshibot", record_id: crypto.randomUUID(), // column is NOT NULL (uuid)
+      kind: "tsb_" + String(b.from || "bot").slice(0, 30), campaign, destination: dest, user_name: clean(b.name || "", 60), params, media_path: path || null, status, response: resp, actor_name: "Toshi Bot (Mac mini)" });
     return J({ ok: status !== "failed", status, response: resp });
   } catch (e) { return J({ error: String(e).slice(0, 300) }, 500); }
 });
