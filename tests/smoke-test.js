@@ -73,7 +73,16 @@ fs.writeFileSync(path.join(tmp, 'icloud', 'app-settings.json'), JSON.stringify(f
 }
 const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'toshi-bin-')); fs.copyFileSync(path.join(ROOT, 'tests', 'fake-claude.sh'), path.join(bin, 'claude')); fs.chmodSync(path.join(bin, 'claude'), 0o755);
 const PORT = 3990 + Math.floor(Math.random() * 9);
-const srv = spawn('node', ['chat-app/server.js'], { cwd: tmp, env: { ...process.env, PORT: String(PORT), PATH: bin + ':' + process.env.PATH, HOME: tmp, TOSHI_WATCH_MS: '2000', TOSHI_UPTIME_MS: '2000', TOSHI_RETRY_MS: '1000', TOSHI_BROWSER_RETRY_MS: '1000', TOSHI_RESUME_MS: '1500', TOSHI_TEST_LOGIN: 'kapil@test.in', TOSHI_NET_PROBE: 'http://127.0.0.1:' + PORT + '/manifest.json', TOSHI_GLOOK_MS: '1', TOSHI_DEPLOY_CHECK_MS: '300' } });
+// v3.12 rev A: fake WhatsApp Web (moves every frame like the real one: clicks on elements would time out) + contact book
+const WAP = 4200 + Math.floor(Math.random() * 50), WACDP = 9600 + Math.floor(Math.random() * 50);
+const FAKE_WA = `<!doctype html><body><div id=side><div contenteditable=true id=srch aria-label="Search"></div></div><div id=main><header><span dir=auto id=hd></span></header><div id=msgs></div><footer><div contenteditable=true id=c></div></footer></div>
+<script>const u=new URL(location.href),ph=u.searchParams.get('phone'),main=document.getElementById('main');hd.textContent=ph==='919876543210'?'Mummy':'';const t=u.searchParams.get('text');if(t)c.textContent=t;
+if(!ph)main.remove();srch.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();document.body.append(main);hd.textContent=srch.textContent;}});
+c.addEventListener('keydown',e=>{if(e.key==='Enter'&&c.textContent){e.preventDefault();const d=document.createElement('div');d.className='message-out';d.innerHTML='<span>'+c.textContent+'</span><span data-icon="msg-check"></span>';msgs.append(d);c.textContent='';}});
+setInterval(()=>{document.body.style.paddingLeft=(Date.now()%2)+'px'},16)</script>`;
+const waSrv = require('http').createServer((q, r) => { r.writeHead(200, { 'Content-Type': 'text/html' }); r.end(FAKE_WA); }).listen(WAP);
+fs.mkdirSync(path.join(tmp, 'icloud', 'whatsapp-bot'), { recursive: true }); fs.writeFileSync(path.join(tmp, 'icloud', 'whatsapp-bot', 'contacts.json'), JSON.stringify({ Mummy: '98765 43210', Family: 'group', 'Guddi Didi': '' }));
+const srv = spawn('node', ['chat-app/server.js'], { cwd: tmp, env: { ...process.env, PORT: String(PORT), PATH: bin + ':' + process.env.PATH, HOME: tmp, TOSHI_WATCH_MS: '2000', TOSHI_UPTIME_MS: '2000', TOSHI_RETRY_MS: '1000', TOSHI_BROWSER_RETRY_MS: '1000', TOSHI_WA_PORT: String(WACDP), TOSHI_WA_BASE: 'http://127.0.0.1:' + WAP, TOSHI_WA_TICK_MS: '500', TOSHI_RESUME_MS: '1500', TOSHI_TEST_LOGIN: 'kapil@test.in', TOSHI_NET_PROBE: 'http://127.0.0.1:' + PORT + '/manifest.json', TOSHI_GLOOK_MS: '1', TOSHI_DEPLOY_CHECK_MS: '300' } });
 let srvErr = ''; srv.stderr.on('data', d => srvErr += d);
 const fails = []; const check = (ok, what) => { console.log((ok ? '  ✓ ' : '  ✗ ') + what); if (!ok) fails.push(what); };
 { // v3.8 rev D: the Update app safety check of OLD versions reads the FIRST <script> only: it must be the main page script
@@ -555,6 +564,22 @@ const fails = []; const check = (ok, what) => { console.log((ok ? '  ✓ ' : '  
     { const bc = await p.evaluate(() => fetch('/api/chat?agent=mr-c').then(r => r.json()));
       const bf = bc.fails.filter(x => /browser connect/.test(x.reason));
       check(bf.length >= 1 && bc.messages.filter(m => m.who === 'me' && /Auto-retry/.test(m.text)).length === 1, 'Browser connect fail: quiet auto-retry once (v3.11 rev B)'); }
+    { // v3.12 rev A: 📬 WhatsApp Pakka — bot run -> wa.js -> queue -> wa-send (no clicking) -> sent; group by search + header check; guards
+      const waCh = spawn(chromium.executablePath(), ['--headless=new', '--no-sandbox', '--remote-debugging-port=' + WACDP, '--user-data-dir=' + path.join(tmp, '.wa-chrome'), 'about:blank']); await new Promise(r => setTimeout(r, 2500)); // started like browser-mcp.sh on the Mac
+      await api('/api/schedules', { agent: 'mr-c', times: '03:12', days: [], task: 'watest' });
+      await api('/api/schedules', { action: 'run', id: await schedIdOf('watest') }); await p.waitForTimeout(25000);
+      const wc = await p.evaluate(() => fetch('/api/chat?agent=mr-c').then(r => r.json())); const wt = (wc.messages.filter(m => m.who === 'bot').pop() || {}).text || '';
+      if (!/✅ Sent to Family/.test(wt)) console.log('WA DEBUG:', wt.slice(0, 900));
+      check(/✅ Sent to Mummy/.test(wt) && /✅ Sent to Family/.test(wt), 'WhatsApp Pakka: bot → wa.js → queue → sent (number link + group search), no clicks (v3.12)');
+      check(/contacts\.json mein nahi hai/.test(wt) && /khaali/.test(wt), 'WhatsApp Pakka: unknown / empty contact refused with a clear note');
+      const pages = await (await fetch('http://127.0.0.1:' + WACDP + '/json/list')).json(); const wp = pages.find(x => x.url.includes('127.0.0.1:' + WAP));
+      check(!!wp, 'WhatsApp Pakka: the one WhatsApp tab was used');
+      const nk = execSync('node scripts/wa.js send Mummy "hi" || true', { cwd: tmp, env: { ...process.env, TOSHI_PORT: String(PORT), TOSHI_WA_KEY: '' } }).toString();
+      check(/Sirf Kapil ke bot runs/.test(nk), 'WhatsApp Pakka: no run key (guest / outside) = refused');
+      const ws = await p.evaluate(() => fetch('/api/wa/status').then(r => r.json()));
+      check(ws.ready && ws.lastSent && ws.lastSent.name === 'Family' && ws.queue === 0, 'WhatsApp Pakka: status chip data (ready, last sent, queue 0)');
+      check(fs.readdirSync(path.join(tmp, 'icloud', 'whatsapp-bot', 'sent')).some(d => /^\d{4}-/.test(d)), 'WhatsApp Pakka: proof screenshots saved in iCloud');
+      waCh.kill(); }
     await p.evaluate(() => selectChat('mr-c')); await p.waitForTimeout(600);
     // v3.8 rev C: Excel preview without LibreOffice (values, dd-mm-yyyy dates)
     const xp = await p.evaluate(() => fetch('/api/file?agent=linkedin-desk&path=icloud/linkedin-desk/work/deals.xlsx&preview=1').then(async r => [r.status, r.headers.get('content-type'), await r.text()]));

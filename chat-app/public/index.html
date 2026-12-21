@@ -13,7 +13,7 @@
 <meta name="theme-color" content="#16202f">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&family=Manrope:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap">
 <style>
-/* Toshi Bot Chat App v3.11 rev I (20-12-2026). Same look as the approved mock. */
+/* Toshi Bot Chat App v3.12 rev A (20-12-2026). Same look as the approved mock. */
 :root{
   --bg:#eef1f6; --surface:#ffffff; --surface-2:#f4f6fa; --line:#d9deea;
   --fg:#16202f; --muted:#5d6a80; --accent:#e58a1f; --accent-ink:#ffffff;
@@ -396,6 +396,7 @@ label:has(> input[type=checkbox]:checked){color:var(--fg)}
         <div><b id="hname">Mr. C</b><button class="pinbtn" id="pinBtn" type="button" title="Pin this bot to the top of the list">☆ Pin</button><span class="role" id="hrole"></span></div>
         <div class="headbtns">
           <button class="ghost teamchip" id="teamBtn" type="button" hidden></button>
+          <button class="ghost teamchip" id="waChip" type="button" hidden title="WhatsApp Pakka (v3.12): tap = abhi check karo"></button>
           <div class="mode" role="group" aria-label="Personality"><button id="fun">Fun</button><button id="pro" class="on">Pro</button></div>
           <button class="ghost inboxbtn" id="inboxBtn" type="button" title="Sab bots ke Haan cards (Haan inbox)" hidden>🙏 <span id="inboxN">0</span></button>
           <button class="ghost" id="liveBtn" title="Live view of the Mac mini screen">🔴 Live</button>
@@ -1228,7 +1229,7 @@ function seenTxt(ts) { if (!ts) return 'abhi tak nahi aaye'; const d = new Date(
   return 'last seen ' + (day(d) === day(now) ? hm : day(d).slice(0, 5) + ' ' + hm); }
 const MY_NAME = GUEST ? GUEST.name : 'Kapil';
 function showTeam(t) {
-  teamInfo = t || null; teamOn = !!(teamInfo && teamInfo.people.length); const b = $('teamBtn');
+  waShow(); teamInfo = t || null; teamOn = !!(teamInfo && teamInfo.people.length); const b = $('teamBtn');
   if (!teamOn) { b.hidden = true; if (!$('teamBox').hidden) closeTeam(); return; }
   const live = teamInfo.people.filter(p => p.live).map(p => p.name), names = teamInfo.people.map(p => p.name);
   b.hidden = false; b.className = 'ghost teamchip' + (live.length ? ' on' : '');
@@ -1253,6 +1254,14 @@ function openTeam() { $('teamBox').hidden = false; teamLoad().catch(() => {}); c
 function closeTeam() { $('teamBox').hidden = true; clearInterval(teamTimer); }
 $('teamBtn').onclick = () => $('teamBox').hidden ? openTeam() : closeTeam();
 $('teamX').onclick = closeTeam;
+// v3.12 rev A: 📬 WhatsApp Pakka status chip (WhatsApp Bot header, Kapil only)
+let waSt = null;
+function waShow() { const b = $('waChip'); if (GUEST || !waSt || cur !== waSt.agent) { b.hidden = true; return; } b.hidden = false;
+  b.className = 'ghost teamchip' + (waSt.ready ? ' on' : '');
+  b.textContent = (waSt.ready ? '🟢 WA ready' : '🔴 WA: ' + (waSt.err || 'ready nahi').slice(0, 40)) + ' · Queue ' + waSt.queue + (waSt.lastSent ? ' · last: ' + String(waSt.lastSent.at).slice(-5) + ' ' + waSt.lastSent.name + ' ✓' : ''); }
+async function waLoad() { if (GUEST) return; try { waSt = await (await fetch('/api/wa/status')).json(); } catch {} waShow(); }
+$('waChip').onclick = () => { $('waChip').textContent = '⏳ WhatsApp check…'; post('/api/wa/check', {}).then(r => { waSt = r; waShow(); }).catch(e => alertBox(e.message)); };
+if (!GUEST) { setTimeout(waLoad, 1200); setInterval(() => { if (!document.hidden) waLoad(); }, 20000); }
 $('teamForm').onsubmit = e => { e.preventDefault(); const t = $('teamInp').value.trim(); if (!t) return; $('teamInp').value = ''; post('/api/teamchat', { agent: cur, text: t }).then(() => teamLoad()).catch(er => alertBox(er.message)); };
 const istTs = at => { const m = String(at || '').match(/(\d{2})\/(\d{2})\/(\d{4}) (\d{2}):(\d{2})/); return m ? Date.UTC(+m[3], +m[2] - 1, +m[1], +m[4], +m[5]) - 5.5 * 3600e3 : 0; };
 const STOPW = new Set(['the', 'and', 'karo', 'kar', 'hai', 'for', 'this', 'that', 'with', 'from', 'mein', 'par', 'please', 'abhi', 'aur', 'kya', 'bhi', 'koi', 'yeh', 'woh']);

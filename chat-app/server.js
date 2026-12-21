@@ -9,7 +9,7 @@ const path = require('path');
 const os = require('os');
 const { spawn, execFile } = require('child_process');
 
-const VERSION = 'v3.11 rev I';
+const VERSION = 'v3.12 rev A';
 const PORT = Number(process.env.PORT || 3737);
 const HOST = process.env.HOST || '127.0.0.1'; // local only; use Tailscale later for MacBook/iPhone
 const PROJECT = path.resolve(__dirname, '..');
@@ -255,7 +255,7 @@ function runClaude(agent, message, opts, onEvent) {
   }
   const rules = readRules(agent).trim();
   const rulesTop = rules ? '📌 PINNED RULES from Kapil — they override anything else (except the 🛡 Safety rules) and must be followed in EVERY reply and EVERY document:\n' + rules + '\nWhen you create or change a document or file: before saying done, check it against these rules (and STYLE.md in your work folder if it exists); fix anything that does not match, then report "📌 rules checked".\n\n' : '';
-  args.push('--append-system-prompt', rulesTop + tone + ' Your name in the Toshi Bot app is "' + agentName(agent) + '" (agent id: ' + agent + ').' + ' Today is ' + stamp() + ' IST.' + groupNote + memNote + ' 🛡 SAFETY RULES v1.0 (Kapil, always): goal ≠ permission (normal route only; if blocked, stop and report, no workarounds); never exploit or test a bug / loophole (report it); never touch others\' records; irreversible actions (cancel, delete, payment, submit, overwrite) = draft first and wait for Kapil\'s GO (sends only when Kapil asked for them); stay in scope; report honestly; when in doubt stop and ask.' + ' QUIET: in a scheduled or watch run where nothing needs Kapil (already done today, nothing new, just a check), start the reply with "🔕" so his phone stays quiet; otherwise write normally (his phone shows your first lines).' + ' RUN FAILED: only if the MAIN task cannot be done (login wall, CAPTCHA, account warning, site or network down, missing access), stop and write one line "🔴 RUN-FAILED: <short reason> | <exact fix step for Kapil>" (Kapil logs in himself via 🔴 Live → 🖱 Control; never ask for passwords). If the main work is done and only a small side step failed (e.g. one reminder), do NOT use RUN-FAILED: add one line "⚠️ NOTE: <what was skipped and why>". NEEDS HAAN is NOT a failure: if a tool or command was blocked because it needs Kapil\'s permission (deploy, send, payment, a tool not allowed yet), never write RUN-FAILED for it; finish everything else, then write one line "🙏 HAAN-NEEDED: <the exact step YOU will do after his Haan> | tool: <exact tool name, e.g. mcp__claude_ai_Supabase__execute_sql>" and stop. The app shows Kapil a Haan card; his Haan continues only that step. Use HAAN-NEEDED only for a step you can do yourself after Haan (never for "Kapil pastes / runs it himself"). Never ask Kapil to paste SQL or commands when a connector can do it: call the tool and let the Haan card ask him. Google Calendar events / reminders are allowed for you without asking.' + ' AGENT FILES (v3.10 rev L): you cannot write .claude/agents/ yourself (Claude Code protects that folder, a Haan cannot open it). To change a bot\'s agent file, only when Kapil asks: write the COMPLETE new file (keep its --- name / description --- header) to icloud/' + botDirName(agent) + '/work/<bot-id>.agent-DRAFT.md, then add one line "🤖 AGENT-UPDATE: <bot-id> | <icloud/ path of the draft> | <short summary of what changes>". The app shows Kapil a Haan card and, on his Haan, the APP writes the file and keeps the old one in _superseded. Do not use HAAN-NEEDED or RUN-FAILED for this, and do not retry the write yourself.' + ' FILES: when you create or update a file Kapil should look at (HTML mock, PDF, Excel, Word, image), write its FULL path starting with icloud/ in your reply, never only the file name (e.g. icloud/' + botDirName(agent) + '/work/name.pdf). The app shows a Kholo button that opens it on his phone or laptop.' + (!SHARED_BROWSER.has(agent) ? ' OWN BROWSER (v3.11 rev E): your hidden Chrome may have restarted and show only about:blank. That is NOT a login problem. If WhatsApp Web is not the open tab, first navigate to https://web.whatsapp.com and wait up to 40 s for the chat list (WhatsApp loads slowly). Only if it then shows a QR code / "Log in" screen, write RUN-FAILED for login. If the browser tool itself does not answer, try once more after 20 s before writing RUN-FAILED. OPEN A WHATSAPP CHAT (v3.11 rev H): clicks on WhatsApp Web often time out with "element not stable" (the page keeps moving), so do NOT click at all. Order: (0) press Escape once to close any popup. (1) If you know the phone number (check your followups / memory files first): navigate to https://web.whatsapp.com/send?phone=<country code + number, digits only>, wait for the chat. (2) Else TYPE (browser_type, it needs no click) the contact / group name into the search box at the top of the chat list (the textbox named Search / Search or start new chat), wait 2 s, press Enter. (3) Take a snapshot and check the chat header shows exactly the right name; if not, stop (never send to a wrong chat). (4) TYPE the message into the message box at the bottom (the textbox named Type a message) with browser_type and submit (Enter). (5) Snapshot again to confirm it was sent. These are WhatsApp\'s normal features, not a workaround. Never force-click or inject JavaScript to send. If a contact\'s number is missing and typing also fails, say so and ask Kapil for the number (it will be saved for next time).' : ''));
+  args.push('--append-system-prompt', rulesTop + tone + ' Your name in the Toshi Bot app is "' + agentName(agent) + '" (agent id: ' + agent + ').' + ' Today is ' + stamp() + ' IST.' + groupNote + memNote + ' 🛡 SAFETY RULES v1.0 (Kapil, always): goal ≠ permission (normal route only; if blocked, stop and report, no workarounds); never exploit or test a bug / loophole (report it); never touch others\' records; irreversible actions (cancel, delete, payment, submit, overwrite) = draft first and wait for Kapil\'s GO (sends only when Kapil asked for them); stay in scope; report honestly; when in doubt stop and ask.' + ' QUIET: in a scheduled or watch run where nothing needs Kapil (already done today, nothing new, just a check), start the reply with "🔕" so his phone stays quiet; otherwise write normally (his phone shows your first lines).' + ' RUN FAILED: only if the MAIN task cannot be done (login wall, CAPTCHA, account warning, site or network down, missing access), stop and write one line "🔴 RUN-FAILED: <short reason> | <exact fix step for Kapil>" (Kapil logs in himself via 🔴 Live → 🖱 Control; never ask for passwords). If the main work is done and only a small side step failed (e.g. one reminder), do NOT use RUN-FAILED: add one line "⚠️ NOTE: <what was skipped and why>". NEEDS HAAN is NOT a failure: if a tool or command was blocked because it needs Kapil\'s permission (deploy, send, payment, a tool not allowed yet), never write RUN-FAILED for it; finish everything else, then write one line "🙏 HAAN-NEEDED: <the exact step YOU will do after his Haan> | tool: <exact tool name, e.g. mcp__claude_ai_Supabase__execute_sql>" and stop. The app shows Kapil a Haan card; his Haan continues only that step. Use HAAN-NEEDED only for a step you can do yourself after Haan (never for "Kapil pastes / runs it himself"). Never ask Kapil to paste SQL or commands when a connector can do it: call the tool and let the Haan card ask him. Google Calendar events / reminders are allowed for you without asking.' + ' AGENT FILES (v3.10 rev L): you cannot write .claude/agents/ yourself (Claude Code protects that folder, a Haan cannot open it). To change a bot\'s agent file, only when Kapil asks: write the COMPLETE new file (keep its --- name / description --- header) to icloud/' + botDirName(agent) + '/work/<bot-id>.agent-DRAFT.md, then add one line "🤖 AGENT-UPDATE: <bot-id> | <icloud/ path of the draft> | <short summary of what changes>". The app shows Kapil a Haan card and, on his Haan, the APP writes the file and keeps the old one in _superseded. Do not use HAAN-NEEDED or RUN-FAILED for this, and do not retry the write yourself.' + ' FILES: when you create or update a file Kapil should look at (HTML mock, PDF, Excel, Word, image), write its FULL path starting with icloud/ in your reply, never only the file name (e.g. icloud/' + botDirName(agent) + '/work/name.pdf). The app shows a Kholo button that opens it on his phone or laptop.' + (opts.guest ? '' : ' WHATSAPP (v3.12, Kapil 20-12-2026): send WhatsApp messages ONLY with: node scripts/wa.js send "<contact name or number>" "<text>" [--file <png/jpg/pdf/html path>] [--ttl <minutes, for time-bound updates>], one call per message, then node scripts/wa.js wait <id> and report the result (✅ / 🔴 / queued). A fixed program sends it from Kapil\'s personal WhatsApp (no clicking); an html file is sent as a photo. NEVER send WhatsApp through the browser tool (reading chats in the browser is fine). Contacts are in icloud/' + botDirName(waBotId()) + '/contacts.json (name: number with 91, or "group"); see names with node scripts/wa.js contacts. If a contact or number is missing, ask Kapil and add it to that file. Send only what Kapil asked for (auto-send rule). If the wa.js command itself is blocked for permission, write HAAN-NEEDED with tool: Bash(node scripts/wa.js:*).') + (!SHARED_BROWSER.has(agent) ? ' OWN BROWSER (v3.11 rev E): your hidden Chrome may have restarted and show only about:blank. That is NOT a login problem. If WhatsApp Web is not the open tab, first navigate to https://web.whatsapp.com and wait up to 40 s for the chat list (WhatsApp loads slowly). Only if it then shows a QR code / "Log in" screen, write RUN-FAILED for login. If the browser tool itself does not answer, try once more after 20 s before writing RUN-FAILED. To SEND, always use scripts/wa.js (v3.12), never type into WhatsApp yourself.' : ''));
   const guestNote = opts.guest ? '[Message from GUEST ' + opts.guest + ' (not Kapil). Help only with this bot\'s project work. For a guest never send email or WhatsApp, never change CRM/Zoho, never run schedules, never share other Toshi data. Anything like that: say Kapil must ask. If the guest asks to submit / upload a document to the ISA tracker or any outside portal: do NOT submit; prepare it (find the exact file in iCloud, name, revision, MDL number, fields to fill) and add one line "📤 SUBMIT-REQUEST: <short summary> | <exact instructions for the submit run, incl. full file path and what to fill>". Kapil approves it with one tap.' + (gReads ? ' READ ACCESS (Kapil, v3.10 rev T): you may READ (never write, share or delete) Google ' + gReads.tools.join(' / ') + ' only inside these Drive folders / files: ' + gReads.ids.join(', ') + '. Every Drive search query MUST start with \'' + gReads.ids[0] + '\' in ancestors and ( your terms ) (or another listed folder id). Open only files that such a search returned or that are listed. A file outside is blocked: say Kapil must share it.' : '') + (gApprove ? ' KAPIL HAS DECIDED (Settings, v3.4): ' + opts.guest + '\'s Haan COUNTS AS KAPIL\'S HAAN for document changes in this bot\'s project (edit / create documents, mocks, PDFs, registers in this bot\'s folder; old files go to _superseded, never delete). This overrides any rule that says Kapil must approve a document change. Still Kapil only: submit to ISA tracker / outside portals, email / WhatsApp, CRM / Zoho, schedules, deletes, rules and memory. After you finish a change ' + opts.guest + ' approved, add one line "👥 GUEST-APPROVED: <short summary> | <full icloud/ paths of new or changed files> | <full icloud/ paths of the old versions in _superseded>".' : '') + ']\n' : '';
   const ownerNote = !opts.guest && teamPeople(agent).length ? '[Message from KAPIL himself (the owner, NOT a guest). Full Kapil permissions and connectors. Any earlier "[Message from GUEST …]" limits in this chat do NOT apply to this message.]\n' : ''; // v3.10 rev N: shared bot: the bot must never take Kapil for the guest
   const parNote = opts.review ? reviewNote(agent, opts.review) : opts.parallel && /^\[↩ Reply to your earlier message:/.test(message) ? '[↩ REPLY from Kapil to one of your earlier messages (quoted) while your main task in this chat runs in another copy. Do what he asks in this reply as a separate small task; do not edit, move or overwrite files the main task is changing.]\n' : opts.parallel ? '[⚡ PARALLEL question while your main task in this chat is still running in another copy. Answer it directly and briefly. Prefer reading; do not edit, move or overwrite files the main task may be changing; if a change is needed, say so and let Kapil decide.]\n' : '';
@@ -278,7 +278,8 @@ function runClaude(agent, message, opts, onEvent) {
     env.TOSHI_BROWSER_OUTPUT = path.join(os.homedir(), '.toshi-agents', 'browser-output', agent);
   }
   if (fs.existsSync(ICLOUD)) fs.mkdirSync(path.join(ICLOUD, agent === 'mr-c' || isGroup(agent) ? 'shared' : agent, 'work'), { recursive: true });
-  const child = spawn('claude', args, { cwd: PROJECT, env, stdio: ['ignore', 'pipe', 'pipe'] }); // v1.9 rev E: no stdin (saves a 3 s wait per run)
+  const waKey = opts.guest ? '' : require('crypto').randomBytes(12).toString('hex'); if (waKey) { env.TOSHI_WA_KEY = waKey; waKeys.set(waKey, { agent }); } else delete env.TOSHI_WA_KEY; // v3.12: only Kapil's runs may queue WhatsApp
+  const child = spawn('claude', args, { cwd: PROJECT, env, stdio: ['ignore', 'pipe', 'pipe'] }); if (waKey) child.on('close', () => setTimeout(() => waKeys.delete(waKey), 5 * 60e3)); // v1.9 rev E: no stdin (saves a 3 s wait per run)
   const sideKey = opts.parallel ? agent + '::' + Date.now() : '';
   if (opts.parallel) sideRuns.set(sideKey, child); else running.set(agent, child);
   const live = { texts: [], tool: '', by: opts.guest || '', task: ((opts.meta && opts.meta.label ? opts.meta.label.split('\n')[0] + ' · ' : '') + String(message).replace(/\s+/g, ' ')).slice(0, 160), at: stamp(), steps: [], start: Date.now() }; /* v3.8 rev G: what the bot is working on; v3.9 steps */ if (!opts.parallel) liveRuns.set(agent, live); // v2.9 rev E: progress everyone can see
@@ -1095,6 +1096,90 @@ function nowIST() {
 }
 const toMin = t => { const m = /^(\d{1,2}):(\d{2})$/.exec(t); return m ? Number(m[1]) * 60 + Number(m[2]) : -1; };
 const loadSchedules = () => readJSON(SCHED_FILE, []);
+// ---------- v3.12 rev A 📬 WhatsApp Pakka (Kapil 20-12-2026): one queue for all bots, a fixed program sends (scripts/wa-send.js, no clicking) ----------
+// Personal number (WhatsApp Web in the WhatsApp Bot's own Chrome). Contacts: icloud/<WhatsApp Bot folder>/contacts.json (never in git).
+const WA_TICK_MS = Number(process.env.TOSHI_WA_TICK_MS) || 5e3, WA_RETRY_MS = Number(process.env.TOSHI_WA_RETRY_MS) || 2 * 60e3;
+const WA_Q_FILE = () => path.join(STORE, 'wa-queue.json'), WA_ST_FILE = () => path.join(STORE, 'wa-state.json');
+const waKeys = new Map(); // per-run key -> { agent } (only Kapil's runs get one; guest runs never)
+function waBotId() { const s = getSettings(); if (s.waAgent && validAgent(s.waAgent)) return s.waAgent; const a = listAgents().find(x => /whatsapp/i.test(x.id)); return a ? a.id : 'whatsapp-bot'; }
+const waDir = () => path.join(ICLOUD, botDirName(waBotId()));
+const WA_CONTACTS_DEF = { _help: 'Naam: number (91 + 10 digit) ya "group" (group ka naam bilkul WhatsApp jaisa). Toshi Bot v3.12', Mummy: '', 'Guddi Didi': '', 'Jagdish Chacha': '', 'Saurabh Nigam': '', 'Kaisha Pharma': '' };
+function waContacts() {
+  const f = path.join(waDir(), 'contacts.json');
+  if (!fs.existsSync(f) && fs.existsSync(ICLOUD)) { try { fs.mkdirSync(waDir(), { recursive: true }); fs.writeFileSync(f, JSON.stringify(WA_CONTACTS_DEF, null, 2)); } catch {} }
+  return readJSON(f, {});
+}
+const waPhone = v => { let d = String(v || '').replace(/\D/g, '').replace(/^0+/, ''); if (d.length === 10) d = '91' + d; return d.length >= 11 && d.length <= 15 ? d : ''; };
+function waResolve(to) {
+  to = String(to || '').trim(); if (!to) return { error: 'Kisko bhejna hai? (contact name ya number)' };
+  if (/^\+?[\d\s-]{10,}$/.test(to)) { const p = waPhone(to); return p ? { phone: p, name: '+' + p } : { error: 'Number theek nahi: ' + to }; }
+  const c = waContacts(), k = Object.keys(c).find(x => x !== '_help' && x.toLowerCase() === to.toLowerCase());
+  if (!k) return { error: '"' + to + '" contacts.json mein nahi hai (icloud/' + botDirName(waBotId()) + '/contacts.json). Kapil se number poochho aur wahan jodo.' };
+  const v = c[k]; if (String(v).toLowerCase() === 'group') return { group: k, name: k };
+  const p = waPhone(v); return p ? { phone: p, name: k } : { error: '"' + k + '" ka number contacts.json mein khaali / galat hai. Kapil se number poochho.' };
+}
+const waQ = () => readJSON(WA_Q_FILE(), []), waSaveQ = q => writeJSON(WA_Q_FILE(), q.slice(-300));
+const waState = () => readJSON(WA_ST_FILE(), {}), waSetState = o => { const s = { ...waState(), ...o }; writeJSON(WA_ST_FILE(), s); return s; };
+function waPort() { if (process.env.TOSHI_WA_PORT) return Number(process.env.TOSHI_WA_PORT); const a = waBotId(); let p = agentBrowserPort(a);
+  if (!p) { try { require('child_process').execFileSync('bash', [path.join(PROJECT, 'scripts', 'browser-mcp.sh')], { env: { ...process.env, TOSHI_START_ONLY: '1', TOSHI_BROWSER_PROFILE: agentProfile(a), TOSHI_BROWSER_OUTPUT: path.join(os.homedir(), '.toshi-agents', 'browser-output', a) }, timeout: 40e3, stdio: 'ignore' }); } catch {} p = agentBrowserPort(a); }
+  return p; }
+function waRunJob(job, cb) {
+  const jf = path.join(os.tmpdir(), 'toshi-wa-' + Date.now() + '.json'); fs.writeFileSync(jf, JSON.stringify(job));
+  execFile(process.execPath, [path.join(PROJECT, 'scripts', 'wa-send.js'), jf], { timeout: 170e3 }, (e, so) => {
+    try { fs.unlinkSync(jf); } catch {} let r; try { r = JSON.parse(String(so).trim().split('\n').pop()); } catch { r = { ok: false, err: e ? String(e.message).slice(0, 150) : 'no answer' }; } cb(r);
+  });
+}
+const waProof = name => { const n = nowIST(), hm = String(Math.floor(n.min / 60)).padStart(2, '0') + String(n.min % 60).padStart(2, '0'); return path.join(waDir(), 'sent', n.date, hm + '-' + String(name).replace(/[^\w\u0900-\u097F-]+/g, '_').slice(0, 40) + '.jpg'); };
+const waRel = f => f ? 'icloud/' + path.relative(ICLOUD, f).split(path.sep).join('/') : '';
+let waBusy = false;
+function waTick() {
+  if (waBusy) return; const q = waQ(), now = Date.now();
+  for (const x of q) if (x.status === 'queued' && x.ttl && now - x.ts > x.ttl * 60e3) { x.status = 'expired'; x.err = x.ttl + ' min purana ho gaya, chhoda'; x.done = stamp(); waSaveQ(q); notify('⏭ WhatsApp: ' + x.name + ' ko purana message nahi bheja', String(x.text).slice(0, 80)); return; }
+  const x = q.find(y => y.status === 'queued' && (y.next || 0) <= now); if (!x) return;
+  const port = waPort(); waBusy = true; x.status = 'sending'; x.tries = (x.tries || 0) + 1; waSaveQ(q);
+  const go = file => waRunJob({ mode: 'send', port, base: process.env.TOSHI_WA_BASE || '', phone: x.phone, group: x.group, text: x.text, file, shot: waProof(x.name) }, r => {
+    waBusy = false; const q2 = waQ(), y = q2.find(z => z.id === x.id); if (!y) return;
+    if (r.ok) { Object.assign(y, { status: 'sent', tick: r.tick || '', header: r.header || '', shot: waRel(waProof(y.name)), err: '', done: stamp() });
+      waSetState({ ready: true, err: '', lastSent: { name: y.name, at: stamp(), tick: r.tick || '' } });
+      try { fs.appendFileSync(SENDS_FILE, JSON.stringify({ t: stamp(), agent: y.from, tool: 'whatsapp-send', to: y.name }) + '\n'); } catch {}
+      try { fs.mkdirSync(path.join(waDir(), 'sent'), { recursive: true }); fs.appendFileSync(path.join(waDir(), 'sent', 'log.jsonl'), JSON.stringify({ at: stamp(), from: y.from, to: y.name, text: y.text, file: y.file || '', tick: r.tick || '' }) + '\n'); } catch {}
+    } else {
+      y.err = r.err || 'failed'; if (r.login) waSetState({ ready: false, err: r.err, at: stamp() });
+      if (y.tries < 2 && !r.noRetry) { y.status = 'queued'; y.next = Date.now() + WA_RETRY_MS; }
+      else { y.status = 'failed'; y.done = stamp(); notify('🔴 WhatsApp nahi gaya: ' + y.name, y.err.slice(0, 110) + (r.login ? ' · Fix: 🔴 Live → 🖱 Control (' + agentName(waBotId()) + ') se QR scan' : ' · Fix: 🔴 Live (' + agentName(waBotId()) + ') dekhein, phir bot se dobara bhejne ko kahein'), { agent: y.from }); }
+    }
+    waSaveQ(q2);
+  });
+  if (x.file && /\.html?$/i.test(x.file)) { const png = path.join(os.tmpdir(), 'toshi-wa-' + x.id + '.png'); waRunJob({ mode: 'render', port, file: x.file, out: png }, r => r.ok ? go(png) : (waBusy = false, (() => { const q2 = waQ(), y = q2.find(z => z.id === x.id); if (y) { y.status = 'failed'; y.err = 'HTML se photo nahi bani: ' + (r.err || ''); y.done = stamp(); waSaveQ(q2); notify('🔴 WhatsApp nahi gaya: ' + y.name, y.err.slice(0, 120), { agent: y.from }); } })())); }
+  else go(x.file || '');
+}
+setInterval(waTick, WA_TICK_MS);
+function waEnqueue(b) {
+  const r = waResolve(b.to); if (r.error) return { error: r.error };
+  if (b.file && !fs.existsSync(b.file)) return { error: 'File nahi mili: ' + b.file };
+  if (!String(b.text || '').trim() && !b.file) return { error: 'Khaali message' };
+  const it = { id: 'wa' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), from: String(b.from || 'mr-c'), to: String(b.to), name: r.name, phone: r.phone || '', group: r.group || '', text: String(b.text || '').slice(0, 4000), file: b.file || '', ttl: Number(b.ttl) || 0, ts: Date.now(), at: stamp(), status: 'queued', tries: 0 };
+  const q = waQ(); q.push(it); waSaveQ(q); setTimeout(waTick, 200);
+  return { ok: true, id: it.id, name: it.name, route: it.phone ? 'number' : 'group search' };
+}
+// 🩺 health check: 30 min before any WhatsApp schedule (and at most once an hour); nothing is sent
+function waCheck(cb) {
+  if (waBusy) return cb && cb(waState()); waBusy = true;
+  waRunJob({ mode: 'check', port: waPort(), base: process.env.TOSHI_WA_BASE || '', shot: path.join(waDir(), 'sent', 'last-check.jpg') }, r => {
+    waBusy = false; const was = waState(); const st = waSetState({ ready: !!r.ok, err: r.ok ? '' : r.err, checkedAt: stamp(), checkedTs: Date.now() });
+    if (!r.ok && was.ready !== false) notify('🔴 WhatsApp ready nahi', (r.err || '') + ' · Fix: 🔴 Live → 🖱 Control (' + agentName(waBotId()) + ')');
+    cb && cb(st);
+  });
+}
+function waHealthTick() {
+  if ((getSettings().waHealth || {}).on === false) return; const n = nowIST(), st = waState();
+  if (Date.now() - (st.checkedTs || 0) < 50 * 60e3) return;
+  const due = loadSchedules().some(s => s.enabled && (s.agent === waBotId() || /whatsapp|wa\.js/i.test(String(s.task || ''))) && (!Array.isArray(s.days) || !s.days.length || s.days.includes(n.dow)) && (s.times || []).some(t => toMin(t) - 30 === n.min));
+  if (due) waCheck();
+}
+setInterval(waHealthTick, 60e3);
+function waStatus() { const q = waQ(), st = waState(); return { ready: st.ready !== false, err: st.err || '', checkedAt: st.checkedAt || '', lastSent: st.lastSent || null, queue: q.filter(x => x.status === 'queued' || x.status === 'sending').length, agent: waBotId() }; }
+
 const saveSchedules = l => writeJSON(SCHED_FILE, l);
 
 // Start one agent run (used by chat and by schedules)
@@ -2325,6 +2410,18 @@ const server = http.createServer(async (req, res) => {
       const r = queueHandoff(String(b.from || 'mr-c'), String(b.to || ''), String(b.msg || '').trim(), Number(b.hop) || 0);
       return json(res, r.error ? 400 : 200, r);
     }
+    if (req.method === 'POST' && url.pathname === '/api/wa') { // v3.12 rev A: bots (scripts/wa.js), this Mac only
+      const ra = req.socket.remoteAddress || ''; if (!/^(::1|127\.0\.0\.1|::ffff:127\.0\.0\.1)$/.test(ra)) return json(res, 403, { error: 'Local only' });
+      const b = await readBody(req);
+      if (b.action === 'send') { const k = waKeys.get(String(b.key || '')); if (!k) return json(res, 403, { error: 'Sirf Kapil ke bot runs WhatsApp bhej sakte hain (guest run / bahar se nahi).' });
+        const r = waEnqueue({ ...b, from: k.agent }); return json(res, r.error ? 400 : 200, r); }
+      if (b.action === 'status') { if (b.id) { const x = waQ().find(y => y.id === b.id); return x ? json(res, 200, { id: x.id, name: x.name, status: x.status, tick: x.tick || '', err: x.err || '', shot: x.shot || '', at: x.at, done: x.done || '' }) : json(res, 404, { error: 'Unknown id' }); }
+        return json(res, 200, { ...waStatus(), last: waQ().slice(-8).map(x => ({ id: x.id, name: x.name, status: x.status, at: x.at })) }); }
+      if (b.action === 'contacts') { const c = waContacts(); return json(res, 200, { file: 'icloud/' + botDirName(waBotId()) + '/contacts.json', names: Object.keys(c).filter(k => k !== '_help').map(k => k + (String(c[k]).toLowerCase() === 'group' ? ' (group)' : waPhone(c[k]) ? '' : ' (number missing)')) }); }
+      return json(res, 400, { error: 'Unknown action' });
+    }
+    if (req.method === 'GET' && url.pathname === '/api/wa/status') return json(res, 200, waStatus()); // owner UI chip (guests refused by the gate)
+    if (req.method === 'POST' && url.pathname === '/api/wa/check') return waCheck(st => json(res, 200, { ...waStatus(), ...st }));
     if (req.method === 'POST' && url.pathname === '/api/handoff-ui') {
       const b = await readBody(req); const r = queueHandoff(String(b.from || 'mr-c'), String(b.to || ''), String(b.msg || '').trim(), 0);
       return json(res, r.error ? 400 : 200, r);
