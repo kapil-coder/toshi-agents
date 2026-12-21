@@ -9,7 +9,7 @@ const path = require('path');
 const os = require('os');
 const { spawn, execFile } = require('child_process');
 
-const VERSION = 'v3.12 rev A';
+const VERSION = 'v3.12 rev B';
 const PORT = Number(process.env.PORT || 3737);
 const HOST = process.env.HOST || '127.0.0.1'; // local only; use Tailscale later for MacBook/iPhone
 const PROJECT = path.resolve(__dirname, '..');
@@ -1494,7 +1494,7 @@ async function runPreflight(agent) {
   const pf = readJSON(PF_FILE, {}); pf[agent] = res; writeJSON(PF_FILE, pf);
   return res;
 }
-const PF_FILE = path.join(STORE, 'preflight.json');
+const PF_FILE = path.join(STORE, 'preflight.json'), PF_ALERT_FILE = () => path.join(STORE, 'preflight-alerts.json');
 const pfBad = r => r.items.filter(i => i.level === 'bad');
 function pfSchedule(id, t, alert) { // check one schedule time; save the result on the schedule; red = chat card + one push
   const s0 = loadSchedules().find(x => x.id === id); if (!s0 || !validAgent(s0.agent)) return;
@@ -1502,12 +1502,21 @@ function pfSchedule(id, t, alert) { // check one schedule time; save the result 
     const list = loadSchedules(), s = list.find(x => x.id === id); if (!s) return;
     const date = nowIST().date, prev = (s.pf || {})[t] || {}; s.pf = s.pf || {};
     s.pf[t] = { date, ok: r.ok, at: r.at, bad: pfBad(r).map(i => i.name + ': ' + i.info + ' → ' + i.fix) }; saveSchedules(list);
-    if (!r.ok && alert && !prev.alerted) {
+    if (!r.ok && alert && !prev.alerted) { // v3.12 rev B (Kapil 21-12-2026 "pre-flight nuisance"): one card + one push per bot per problem per day
       const L = loadSchedules(), s2 = L.find(x => x.id === id); if (s2) { s2.pf[t].alerted = true; saveSchedules(L); }
-      const c = loadChat(s.agent); c.messages.push({ who: 'bot', text: '🛫 Pre-flight [pf:' + id + ':' + t + ']: ' + t + ' IST schedule abhi chal nahi payega\n' + pfBad(r).map(i => '- ' + i.name + ' (' + i.info + ')\n  👉 ' + i.fix).join('\n') + '\nRun ' + t + ' par ⏸ hold rahega (har 5 min check, max 1 ghanta).', at: stamp() }); c.unread = true; saveChat(s.agent, c);
-      notify('🛫 ' + agentName(s.agent) + ': ' + t + ' task will fail', pfBad(r).map(i => i.name + ' → ' + i.fix).join(' · ').slice(0, 190), { agent: s.agent });
+      const sig = pfBad(r).map(i => i.name).sort().join('|'), st = readJSON(PF_ALERT_FILE(), {}), a = st[s.agent];
+      const c = loadChat(s.agent), body = pfBad(r).map(i => '- ' + i.name + ' (' + i.info + ')\n  👉 ' + i.fix).join('\n');
+      if (a && a.date === date && a.sig === sig) { // same problem already reported today: update that card, no new message, no push
+        a.times = [...new Set([...(a.times || []), t])].sort(); const m = c.messages.find(x => x.pfKey === a.key);
+        if (m) { m.text = '🛫 Pre-flight [pf:' + id + ':' + t + ']: ' + a.times.join(', ') + ' IST schedule(s) abhi chal nahi payenge\n' + body + '\nRun ⏸ hold rahega (har 5 min check, max 1 ghanta).'; saveChat(s.agent, c); }
+      } else {
+        const key = 'pf' + Date.now().toString(36); st[s.agent] = { date, sig, key, times: [t] };
+        c.messages.push({ who: 'bot', pfKey: key, text: '🛫 Pre-flight [pf:' + id + ':' + t + ']: ' + t + ' IST schedule abhi chal nahi payega\n' + body + '\nRun ' + t + ' par ⏸ hold rahega (har 5 min check, max 1 ghanta).', at: stamp() }); c.unread = true; saveChat(s.agent, c);
+        notify('🛫 ' + agentName(s.agent) + ': ' + t + ' task will fail', pfBad(r).map(i => i.name + ' → ' + i.fix).join(' · ').slice(0, 190), { agent: s.agent });
+      }
+      writeJSON(PF_ALERT_FILE(), st);
     }
-    if (r.ok && prev.alerted) { const c = loadChat(s.agent); c.messages.push({ who: 'bot', text: '🔕 ✅ Pre-flight theek: ' + t + ' IST schedule ready.', at: stamp() }); saveChat(s.agent, c); }
+    if (r.ok && prev.alerted) { const st = readJSON(PF_ALERT_FILE(), {}); if (st[s.agent] && !st[s.agent].cleared) { st[s.agent].cleared = true; st[s.agent].sig = ''; writeJSON(PF_ALERT_FILE(), st); const c = loadChat(s.agent); c.messages.push({ who: 'bot', text: '🔕 ✅ Pre-flight theek: ' + agentName(s.agent) + ' ke schedules ready.', at: stamp() }); saveChat(s.agent, c); } }
   });
 }
 function pfGate(s, t, n) { // at schedule time: green → go; red / pending → hold (check every 5 min), after 1 h → missed
@@ -1518,7 +1527,7 @@ function pfGate(s, t, n) { // at schedule time: green → go; red / pending → 
   if (Date.now() - h.since >= (Number(process.env.TOSHI_PF_HOLD_MS) || 60 * 60e3)) {
     s.last[t] = n.date; delete s.hold[t];
     const c = loadChat(s.agent); c.messages.push({ who: 'bot', text: '⏭ Skipped [s:' + s.id + ']: ' + t + ' IST schedule (🛫 pre-flight 1 ghante tak red raha: ' + ((pf && pf.bad) || []).join('; ').slice(0, 300) + ') · ' + s.task.slice(0, 120), at: stamp() }); c.unread = true; saveChat(s.agent, c);
-    notify('⏭ ' + agentName(s.agent) + ': ' + t + ' task missed', 'Pre-flight stayed red for 1 hour. Fix it, then ▶ Run now.', { agent: s.agent });
+    { const st = readJSON(PF_ALERT_FILE(), {}), a = st[s.agent]; if (!(a && a.date === n.date && a.skipPushed)) { if (a && a.date === n.date) { a.skipPushed = true; writeJSON(PF_ALERT_FILE(), st); } notify('⏭ ' + agentName(s.agent) + ': ' + t + ' task missed', 'Pre-flight stayed red for 1 hour. Fix it, then ▶ Run now.', { agent: s.agent }); } } // v3.12 rev B: one 'missed' push per bot per day
     return { go: false, changed: true };
   }
   if (Date.now() - (h.lastCheck || 0) >= (Number(process.env.TOSHI_PF_EVERY_MS) || 5 * 60e3)) { h.lastCheck = Date.now(); s.pf = s.pf || {}; s.pf[t] = { ...(pf && pf.date === n.date ? pf : {}), date: n.date, pending: true }; changed = true; setTimeout(() => pfSchedule(s.id, t, !(pf && pf.date === n.date)), 0); }

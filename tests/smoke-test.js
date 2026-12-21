@@ -614,6 +614,15 @@ const fails = []; const check = (ok, what) => { console.log((ok ? '  ✓ ' : '  
       await p.evaluate(a => fetch('/api/preflight', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'skip', id: a[0], t: a[1] }) }), [sc.id, T]);
       const sc2 = await p.evaluate(() => fetch('/api/schedules').then(r => r.json()).then(l => l.find(x => x.task === 'pfholdtest')));
       check(held && alertM && /Gmail/.test(alertM.text) && /hold/.test(alertM.text) && !ran && sc2.last && sc2.last[T] && !(sc2.hold && sc2.hold[T]), 'Pre-flight red at schedule time: alert card in the bot chat, run held (not started); Skip today clears the hold');
+      { // v3.12 rev B: same problem at a 2nd schedule time the same day -> same card updated, no 2nd card
+        const n0 = msgs.filter(m => /🛫 Pre-flight \[pf:/.test(m.text)).length;
+        const t2 = new Date(Date.now() + 5.5 * 3600e3 + 60e3).toISOString().slice(11, 16);
+        await p.evaluate(t => fetch('/api/schedules', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ agent: 'en-50129', times: t, days: [], task: 'pfholdtest2' }) }), t2);
+        let m2 = []; for (let i = 0; i < 40; i++) { await p.waitForTimeout(2000); const s3 = await p.evaluate(() => fetch('/api/schedules').then(r => r.json()).then(l => l.find(x => x.task === 'pfholdtest2'))); if (s3 && s3.pf && Object.values(s3.pf).some(v => v.alerted)) break; }
+        m2 = await p.evaluate(() => fetch('/api/chat?agent=en-50129').then(r => r.json()).then(d => d.messages));
+        const cards = m2.filter(m => /🛫 Pre-flight \[pf:/.test(m.text));
+        check(n0 === 1 && cards.length === 1 && cards[0].text.includes(t2), 'Pre-flight: same problem at another time = same card updated, no new card / push (v3.12 rev B)');
+        const s4 = await p.evaluate(() => fetch('/api/schedules').then(r => r.json()).then(l => l.find(x => x.task === 'pfholdtest2'))); if (s4) await p.evaluate(id => fetch('/api/schedules', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'delete', id }) }), s4.id); }
       await p.evaluate(id => fetch('/api/schedules', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'delete', id }) }), sc.id); }
     // v3.8 rev E: a bare file name the bot wrote is found anywhere in iCloud (owner only)
     const fb = await p.evaluate(() => fetch('/api/file?agent=linkedin-desk&path=TRAC-PSD-RAMS-002_vE.pdf').then(r => r.status));
