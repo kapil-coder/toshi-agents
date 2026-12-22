@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Toshi Bot wa-send v1.0 (20-12-2026) — fixed program (no AI) that sends ONE WhatsApp message through
+// Toshi Bot wa-send v1.1 (22-12-2026, clear 'Chrome band' error) — was v1.0 (20-12-2026) — fixed program (no AI) that sends ONE WhatsApp message through
 // WhatsApp Web in the WhatsApp Bot's own hidden Chrome (Kapil's personal number). Called only by the app's WA queue.
 // Why: clicks by the browser tool time out on WhatsApp Web ("element not stable"). This program never needs a
 // stable element: it opens the chat with WhatsApp's own link (send?phone=), uses real key presses, and checks the result.
@@ -118,4 +118,4 @@ async function render() { // HTML file -> PNG photo (heatmap etc.), in a separat
     const tick = /dblcheck-ack|read/.test(after.icons) ? 'read' : /dblcheck/.test(after.icons) ? 'delivered' : /msg-check/.test(after.icons) ? 'sent' : /msg-time/.test(after.icons) ? 'pending' : 'sent?';
     return out({ ok: true, step: 'sent', header, tick });
   } catch (e) { out({ ok: false, step: 'error', err: String(e.message || e).slice(0, 200) }); } finally { c.close(); }
-})().catch(e => out({ ok: false, step: 'start', err: String(e.message || e).slice(0, 200) }));
+})().catch(e => out({ ok: false, step: 'start', err: /fetch failed|ECONNREFUSED|abort/i.test(String(e.message || e)) ? 'WhatsApp Bot ka Chrome band hai / jawab nahi de raha (app use dobara start karta hai)' : String(e.message || e).slice(0, 200) }));

@@ -9,7 +9,7 @@ const path = require('path');
 const os = require('os');
 const { spawn, execFile } = require('child_process');
 
-const VERSION = 'v3.12 rev B';
+const VERSION = 'v3.12 rev C';
 const PORT = Number(process.env.PORT || 3737);
 const HOST = process.env.HOST || '127.0.0.1'; // local only; use Tailscale later for MacBook/iPhone
 const PROJECT = path.resolve(__dirname, '..');
@@ -1120,9 +1120,10 @@ function waResolve(to) {
 }
 const waQ = () => readJSON(WA_Q_FILE(), []), waSaveQ = q => writeJSON(WA_Q_FILE(), q.slice(-300));
 const waState = () => readJSON(WA_ST_FILE(), {}), waSetState = o => { const s = { ...waState(), ...o }; writeJSON(WA_ST_FILE(), s); return s; };
-function waPort() { if (process.env.TOSHI_WA_PORT) return Number(process.env.TOSHI_WA_PORT); const a = waBotId(); let p = agentBrowserPort(a);
-  if (!p) { try { require('child_process').execFileSync('bash', [path.join(PROJECT, 'scripts', 'browser-mcp.sh')], { env: { ...process.env, TOSHI_START_ONLY: '1', TOSHI_BROWSER_PROFILE: agentProfile(a), TOSHI_BROWSER_OUTPUT: path.join(os.homedir(), '.toshi-agents', 'browser-output', a) }, timeout: 40e3, stdio: 'ignore' }); } catch {} p = agentBrowserPort(a); }
-  return p; }
+function waPort(cb) { // v3.12 rev C: always make sure the WhatsApp Bot's Chrome is RUNNING (not only that its port file exists); async, never blocks the app
+  if (process.env.TOSHI_WA_PORT) return cb(Number(process.env.TOSHI_WA_PORT)); const a = waBotId();
+  execFile('bash', [path.join(PROJECT, 'scripts', 'browser-mcp.sh')], { env: { ...process.env, TOSHI_START_ONLY: '1', TOSHI_BROWSER_PROFILE: agentProfile(a), TOSHI_BROWSER_OUTPUT: path.join(os.homedir(), '.toshi-agents', 'browser-output', a) }, timeout: 60e3 }, () => cb(agentBrowserPort(a)));
+}
 function waRunJob(job, cb) {
   const jf = path.join(os.tmpdir(), 'toshi-wa-' + Date.now() + '.json'); fs.writeFileSync(jf, JSON.stringify(job));
   execFile(process.execPath, [path.join(PROJECT, 'scripts', 'wa-send.js'), jf], { timeout: 170e3 }, (e, so) => {
@@ -1136,7 +1137,8 @@ function waTick() {
   if (waBusy) return; const q = waQ(), now = Date.now();
   for (const x of q) if (x.status === 'queued' && x.ttl && now - x.ts > x.ttl * 60e3) { x.status = 'expired'; x.err = x.ttl + ' min purana ho gaya, chhoda'; x.done = stamp(); waSaveQ(q); notify('⏭ WhatsApp: ' + x.name + ' ko purana message nahi bheja', String(x.text).slice(0, 80)); return; }
   const x = q.find(y => y.status === 'queued' && (y.next || 0) <= now); if (!x) return;
-  const port = waPort(); waBusy = true; x.status = 'sending'; x.tries = (x.tries || 0) + 1; waSaveQ(q);
+  waBusy = true; x.status = 'sending'; x.tries = (x.tries || 0) + 1; waSaveQ(q);
+  waPort(port => {
   const go = file => waRunJob({ mode: 'send', port, base: process.env.TOSHI_WA_BASE || '', phone: x.phone, group: x.group, text: x.text, file, shot: waProof(x.name) }, r => {
     waBusy = false; const q2 = waQ(), y = q2.find(z => z.id === x.id); if (!y) return;
     if (r.ok) { Object.assign(y, { status: 'sent', tick: r.tick || '', header: r.header || '', shot: waRel(waProof(y.name)), err: '', done: stamp() });
@@ -1152,6 +1154,7 @@ function waTick() {
   });
   if (x.file && /\.html?$/i.test(x.file)) { const png = path.join(os.tmpdir(), 'toshi-wa-' + x.id + '.png'); waRunJob({ mode: 'render', port, file: x.file, out: png }, r => r.ok ? go(png) : (waBusy = false, (() => { const q2 = waQ(), y = q2.find(z => z.id === x.id); if (y) { y.status = 'failed'; y.err = 'HTML se photo nahi bani: ' + (r.err || ''); y.done = stamp(); waSaveQ(q2); notify('🔴 WhatsApp nahi gaya: ' + y.name, y.err.slice(0, 120), { agent: y.from }); } })())); }
   else go(x.file || '');
+  });
 }
 setInterval(waTick, WA_TICK_MS);
 function waEnqueue(b) {
@@ -1165,11 +1168,11 @@ function waEnqueue(b) {
 // 🩺 health check: 30 min before any WhatsApp schedule (and at most once an hour); nothing is sent
 function waCheck(cb) {
   if (waBusy) return cb && cb(waState()); waBusy = true;
-  waRunJob({ mode: 'check', port: waPort(), base: process.env.TOSHI_WA_BASE || '', shot: path.join(waDir(), 'sent', 'last-check.jpg') }, r => {
+  waPort(port => waRunJob({ mode: 'check', port, base: process.env.TOSHI_WA_BASE || '', shot: path.join(waDir(), 'sent', 'last-check.jpg') }, r => {
     waBusy = false; const was = waState(); const st = waSetState({ ready: !!r.ok, err: r.ok ? '' : r.err, checkedAt: stamp(), checkedTs: Date.now() });
     if (!r.ok && was.ready !== false) notify('🔴 WhatsApp ready nahi', (r.err || '') + ' · Fix: 🔴 Live → 🖱 Control (' + agentName(waBotId()) + ')');
     cb && cb(st);
-  });
+  }));
 }
 function waHealthTick() {
   if ((getSettings().waHealth || {}).on === false) return; const n = nowIST(), st = waState();
