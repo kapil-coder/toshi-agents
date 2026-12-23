@@ -9,7 +9,7 @@ const path = require('path');
 const os = require('os');
 const { spawn, execFile } = require('child_process');
 
-const VERSION = 'v3.12 rev D';
+const VERSION = 'v3.13 rev A';
 const PORT = Number(process.env.PORT || 3737);
 const HOST = process.env.HOST || '127.0.0.1'; // local only; use Tailscale later for MacBook/iPhone
 const PROJECT = path.resolve(__dirname, '..');
@@ -32,10 +32,10 @@ const SHARED_BROWSER = { has: agent => usesSharedBrowser(agent) };
 function usesSharedBrowser(agent) {
   const own = (readSettingsSafe().ownBrowser) || {};
   if (agent in own) return !own[agent];
-  return !/whatsapp|diwali/i.test(agent);
+  return !/whatsapp/i.test(agent);
 }
 const BUILT_IN = new Set(['mr-c', 'investor-desk', 'linkedin-desk', 'drawing-desk']); // v3.11: drawing-desk ships with the app
-const STRICT_SEND_RE = /whatsapp|diwali/i; // agents whose browser 'send' clicks need Kapil's Haan
+const STRICT_SEND_RE = /whatsapp/i; // agents whose browser 'send' clicks need Kapil's Haan
 function tailscaleIp() {
   for (const list of Object.values(os.networkInterfaces())) for (const n of list || []) if (n.family === 'IPv4' && /^100\./.test(n.address)) return n.address;
   return '';
@@ -1101,10 +1101,10 @@ const loadSchedules = () => readJSON(SCHED_FILE, []);
 const WA_TICK_MS = Number(process.env.TOSHI_WA_TICK_MS) || 5e3, WA_RETRY_MS = Number(process.env.TOSHI_WA_RETRY_MS) || 2 * 60e3;
 const WA_Q_FILE = () => path.join(STORE, 'wa-queue.json'), WA_ST_FILE = () => path.join(STORE, 'wa-state.json');
 const waKeys = new Map(); // per-run key -> { agent } (only Kapil's runs get one; guest runs never)
-function waBotId() { // v3.12 rev D: the WhatsApp Bot can have any id (Kapil's is 'diwali-bot', shown as "WhatsApp Bot"): pick the bot with its OWN browser whose id or name says WhatsApp / Diwali
+function waBotId() { // v3.13: the bot with its OWN browser whose id or name says WhatsApp (Kapil's: whatsapp-bot)
   const s = getSettings(); if (s.waAgent && validAgent(s.waAgent)) return s.waAgent;
   const all = listAgents().filter(x => x.id !== 'mr-c'), own = all.filter(x => !SHARED_BROWSER.has(x.id));
-  const a = own.find(x => /whatsapp/i.test(x.id)) || own.find(x => /whatsapp/i.test(x.name || '')) || own.find(x => /diwali/i.test(x.id + ' ' + (x.name || ''))) || all.find(x => /whatsapp/i.test(x.id + ' ' + (x.name || '')));
+  const a = own.find(x => /whatsapp/i.test(x.id)) || own.find(x => /whatsapp/i.test(x.name || '')) || all.find(x => /whatsapp/i.test(x.id + ' ' + (x.name || '')));
   return a ? a.id : 'whatsapp-bot'; }
 const waDir = () => path.join(ICLOUD, botDirName(waBotId()));
 const WA_CONTACTS_DEF = { _help: 'Naam: number (91 + 10 digit) ya "group" (group ka naam bilkul WhatsApp jaisa). Toshi Bot v3.12', Mummy: '', 'Guddi Didi': '', 'Jagdish Chacha': '', 'Saurabh Nigam': '', 'Kaisha Pharma': '' };
@@ -1163,8 +1163,43 @@ function waTick() {
   });
 }
 setInterval(waTick, WA_TICK_MS);
-setTimeout(() => { if (waBotId() === 'whatsapp-bot' || process.env.TOSHI_WA_PORT) return; // v3.12 rev D: close the stray hidden Chrome rev C started on the wrong (empty, QR) profile; its folder is kept
-  try { require('child_process').execFile('pkill', ['-f', '--', '--user-data-dir=' + path.join(os.homedir(), '.toshi-agents', 'chrome-profiles', 'whatsapp-bot')], () => {}); } catch {} }, 5e3);
+// v3.13 rev A (23-12-2026, Kapil "diwali bot ka naam har jagah se hata do"): one-time rename of bot id diwali-bot -> whatsapp-bot,
+// on the first start after Update app. Nothing is deleted: clashing old folders go to _superseded / *.old-<time>. Report: icloud/shared/work/whatsapp-bot-rename-report.md
+function renameBotId(OLD, NEW) {
+  const oldFile = path.join(AGENTS_DIR, OLD + '.md'), newFile = path.join(AGENTS_DIR, NEW + '.md');
+  if (!fs.existsSync(oldFile) || fs.existsSync(newFile)) return null;
+  const done = [], warn = [], ts = nowIST().date + '-' + Date.now().toString(36), isOld = n => n === OLD || n.startsWith(OLD + '.');
+  const mv = (a, b, label) => { try { if (!fs.existsSync(a)) return; if (fs.existsSync(b)) { const sb = b + '.old-' + ts; fs.renameSync(b, sb); done.push(label + ': purana "' + path.basename(b) + '" → ' + path.basename(sb) + ' (delete nahi)'); } fs.renameSync(a, b); done.push(label + ' ✓'); } catch (e) { warn.push(label + ': ' + e.message); } };
+  const deep = v => typeof v === 'string' ? v.split(OLD).join(NEW) : Array.isArray(v) ? v.map(deep) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k === OLD ? NEW : k.split(OLD).join(NEW), deep(x)])) : v;
+  // 1) stop the bot's Chrome (and the stray empty one) so the profile folder can move with the WhatsApp login inside
+  let killed = false; for (const id of [OLD, NEW]) { try { require('child_process').execFileSync('pkill', ['-f', '--', '--user-data-dir=' + path.join(os.homedir(), '.toshi-agents', 'chrome-profiles', id)], { stdio: 'ignore' }); killed = true; } catch {} }
+  if (killed) try { require('child_process').execFileSync('sleep', ['3']); } catch {}
+  // 2) settings (backup is made by writeJSON) + schedules + other app json files: every "diwali-bot" (key or text) -> new id
+  for (const f of [SETTINGS_FILE, SCHED_FILE, ...(() => { try { return fs.readdirSync(STORE).filter(x => x.endsWith('.json') && !/settings|schedules/.test(x)).map(x => path.join(STORE, x)); } catch { return []; } })()]) {
+    try { const raw = fs.readFileSync(f, 'utf8'); if (!raw.includes(OLD)) continue; const n = (raw.match(new RegExp(OLD, 'g')) || []).length;
+      if (f === SCHED_FILE || f === SETTINGS_FILE) { fs.mkdirSync(path.join(STORE, 'backups', 'rename'), { recursive: true }); fs.writeFileSync(path.join(STORE, 'backups', 'rename', path.basename(f) + '-' + ts), raw); }
+      writeJSON(f, deep(JSON.parse(raw))); done.push(path.basename(f) + ': ' + n + ' jagah ✓'); } catch (e) { warn.push(path.basename(f) + ': ' + e.message); }
+  }
+  // 3) the bot's own agent file (name line); old copy kept in agents-archive
+  try { const arch = path.join(PROJECT, '.claude', 'agents-archive'); fs.mkdirSync(arch, { recursive: true }); const t = fs.readFileSync(oldFile, 'utf8'); fs.writeFileSync(path.join(arch, OLD + '-' + ts + '.md'), t);
+    fs.writeFileSync(newFile, t.split(OLD).join(NEW)); fs.unlinkSync(oldFile); done.push('Agent file ' + OLD + '.md → ' + NEW + '.md ✓ (purani copy .claude/agents-archive)'); } catch (e) { warn.push('Agent file: ' + e.message); }
+  // 4) other bots' agent files that name the old id (old text to icloud/<bot>/_superseded)
+  try { for (const x of fs.readdirSync(AGENTS_DIR).filter(x => x.endsWith('.md') && x !== NEW + '.md')) { const f = path.join(AGENTS_DIR, x), t = fs.readFileSync(f, 'utf8'); if (!t.includes(OLD)) continue;
+    const sd = path.join(ICLOUD, x.replace(/\.md$/, ''), '_superseded'); fs.mkdirSync(sd, { recursive: true }); fs.writeFileSync(path.join(sd, 'agent-' + x.replace(/\.md$/, '') + '-' + ts + '.md'), t); fs.writeFileSync(f, t.split(OLD).join(NEW)); done.push('Bot ' + x.replace(/\.md$/, '') + ': agent file mein naam badla ✓'); } } catch (e) { warn.push('Other agent files: ' + e.message); }
+  // 5) folders and files named after the bot
+  if (fs.existsSync(path.join(ICLOUD, NEW)) && fs.existsSync(path.join(ICLOUD, OLD))) { try { const sd = path.join(ICLOUD, '_superseded'); fs.mkdirSync(sd, { recursive: true }); fs.renameSync(path.join(ICLOUD, NEW), path.join(sd, NEW + '-empty-' + ts)); done.push('icloud/' + NEW + ' (rev A-C wala khaali folder) → icloud/_superseded ✓'); } catch (e) { warn.push('icloud/' + NEW + ': ' + e.message); } }
+  mv(path.join(ICLOUD, OLD), path.join(ICLOUD, NEW), 'iCloud folder icloud/' + NEW);
+  mv(path.join(os.homedir(), '.toshi-agents', 'chrome-profiles', OLD), path.join(os.homedir(), '.toshi-agents', 'chrome-profiles', NEW), 'WhatsApp Chrome profile (login andar)');
+  try { fs.unlinkSync(path.join(os.homedir(), '.toshi-agents', 'chrome-profiles', NEW, '.toshi-port')); } catch {}
+  mv(path.join(os.homedir(), '.toshi-agents', 'browser-output', OLD), path.join(os.homedir(), '.toshi-agents', 'browser-output', NEW), 'Browser output');
+  for (const [dir, label] of [[DATA, 'Chat history'], [memDir(), 'Memory'], [TEAM_DIR, 'Team chat'], [path.join(STORE, 'avatars'), 'Photo']]) {
+    try { for (const x of fs.readdirSync(dir).filter(isOld)) mv(path.join(dir, x), path.join(dir, NEW + x.slice(OLD.length)), label); } catch {} }
+  const rep = ['# WhatsApp Bot: ID rename (' + OLD + ' → ' + NEW + ')', '', 'Toshi Bot ' + VERSION + ' · ' + stamp() + ' IST', '', '## Ho gaya', ...done.map(x => '- ' + x), '', '## Nahi hua', ...(warn.length ? warn.map(x => '- ⚠️ ' + x) : ['- Kuch nahi, sab theek']), '', 'Bot ki iCloud files ke andar ka text nahi badla (sirf naam/ID).'].join('\n');
+  try { const wd = path.join(ICLOUD, 'shared', 'work'); fs.mkdirSync(wd, { recursive: true }); fs.writeFileSync(path.join(wd, NEW + '-rename-report.md'), rep); } catch {}
+  return { done, warn };
+}
+try { const rr = fs.existsSync(ICLOUD) ? renameBotId('diwali-bot', 'whatsapp-bot') : null;
+  if (rr) setTimeout(() => { try { notify('Toshi Bot: ' + (rr.warn.length ? '⚠️ WhatsApp Bot rename: ' + rr.warn.length + ' cheez nahi hui' : '✅ WhatsApp Bot rename ho gaya'), 'Report: icloud/shared/work/whatsapp-bot-rename-report.md', { agent: 'whatsapp-bot' }); } catch {} waPort(() => {}); }, 20e3); } catch (e) { console.error('rename', e.message); }
 function waEnqueue(b) {
   const r = waResolve(b.to); if (r.error) return { error: r.error };
   if (b.file && !fs.existsSync(b.file)) return { error: 'File nahi mili: ' + b.file };
@@ -1941,7 +1976,7 @@ function controlBrowser(agent, b, cb) {
 function teamCfg() { return Object.assign({ enabled: false, group: 'Toshi Bot Team', trigger: '@Toshi', members: '', topics: '', interval: 120, model: 'sonnet',
   refreshOn: false, refreshTimes: '08:00, 13:00, 18:00', refreshAgent: 'mr-c',
   sources: 'Prabhu ToshiCrm (read): open deals and quotations with stage, product and expected date (no phone numbers or emails). Zoho CRM only as backup.\nGoogle Sheets: any order-status or stock sheet you can find.\nGoogle Drive: the latest Toshi price list and catalogue summary.\nCompany website https://toshibot-toshi.netlify.app/ (open in the browser): products, services, company FAQ.', lastRefresh: '' }, getSettings().team || {}); }
-function waAgent() { const t = getSettings().team || {}; if (t.agent && validAgent(t.agent)) return t.agent; const a = listAgents().find(x => /whatsapp|diwali/i.test(x.id + ' ' + x.name)); return a ? a.id : ''; }
+function waAgent() { const t = getSettings().team || {}; if (t.agent && validAgent(t.agent)) return t.agent; const a = listAgents().find(x => /whatsapp/i.test(x.id + ' ' + x.name)); return a ? a.id : ''; }
 let teamLastCheck = 0, teamBusy = false;
 function teamUnread(agent, group, cb) {
   const js = `(() => { const G = ${JSON.stringify(group)}; const t = [...document.querySelectorAll('span[title]')].find(s => s.getAttribute('title') === G);
@@ -2040,7 +2075,7 @@ function connectorsOff(agent) { return ((getSettings().connectorsOff || {})[agen
 const RECOMMENDED = /playwright|gmail|google|zoho|apollo|toshicrm/i;
 function recommendedOff(agent) {
   const known = getSettings().knownConnectors || [];
-  const wa = /whatsapp|diwali/i.test(agent + ' ' + agentName(agent));
+  const wa = /whatsapp/i.test(agent + ' ' + agentName(agent));
   const crm = /crm|prabhu|mr-c|toshi-?bot|dev/i.test(agent + ' ' + agentName(agent)); // v3.10 rev I: CRM / developer bots keep Supabase
   const web = crm || /simi|web|site|netlify|deploy/i.test(agent + ' ' + agentName(agent)); // v3.10 rev L: developer / website bots keep Netlify (deploys)
   return known.filter(x => wa ? !/playwright/i.test(x) : !(RECOMMENDED.test(x) || (crm && /supabase/i.test(x)) || (web && /netlify/i.test(x))));

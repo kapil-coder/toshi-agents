@@ -21,7 +21,7 @@ const get = (p, ms = 4000) => fetch('http://127.0.0.1:' + port + p, { signal: Ab
   if (mode === 'own' && prof) {
     const hasWa = pages.some(t => /^https:\/\/web\.whatsapp\.com/.test(t.url));
     if (hasWa) { try { fs.writeFileSync(MARK, '1'); } catch {} }
-    else if (/whatsapp|diwali/i.test(path.basename(prof)) || fs.existsSync(MARK)) { // WhatsApp bot, tab lost after a Chrome restart: open it again
+    else if (/whatsapp/i.test(path.basename(prof)) || fs.existsSync(MARK)) { // WhatsApp bot, tab lost after a Chrome restart: open it again
       try { const r = await fetch('http://127.0.0.1:' + port + '/json/new?https://web.whatsapp.com/', { method: 'PUT', signal: AbortSignal.timeout(5000) }); log('WhatsApp tab was missing: opened web.whatsapp.com (' + r.status + ')'); } catch (e) { log('could not open WhatsApp tab: ' + e.message); }
       await sleep(6000); // let WhatsApp start loading before the tool attaches
       try { pages = (await (await get('/json/list')).json()).filter(t => t.type === 'page'); } catch {}

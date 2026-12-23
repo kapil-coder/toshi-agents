@@ -13,7 +13,7 @@
 <meta name="theme-color" content="#16202f">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&family=Manrope:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap">
 <style>
-/* Toshi Bot Chat App v3.12 rev D (23-12-2026). Same look as the approved mock. */
+/* Toshi Bot Chat App v3.13 rev A (23-12-2026). Same look as the approved mock. */
 :root{
   --bg:#eef1f6; --surface:#ffffff; --surface-2:#f4f6fa; --line:#d9deea;
   --fg:#16202f; --muted:#5d6a80; --accent:#e58a1f; --accent-ink:#ffffff;
@@ -759,7 +759,7 @@ const ICON_NAMES = { '': 'Auto', mail: 'Mail ✉️', voice: 'Voice call 📞', 
 function autoIcon(a) {
   const k = (a.id + ' ' + a.name).toLowerCase();
   if (a.id === 'mr-c') return 'robot';
-  for (const [re, ic] of [[/cash|petty/, 'cash'], [/whatsapp|diwali/, 'chat'], [/green/, 'leaf'], [/investor/, 'chart'], [/linkedin/, 'linkedin'], [/organi[sz]er|mac mini/, 'screen'], [/opor|pr ?to ?po/, 'opor'], [/santosh|attend/, 'attendance'], [/prabhu|toshicrm/, 'prabhu'], [/mail/, 'mail'], [/tara|voice|call/, 'voice'], [/expo|exhibition/, 'expo'], [/pragati|progress|growth/, 'growth'], [/suzuki|plant|factory/, 'plant']]) if (re.test(k)) return ic; // v3.9 rev B: new ones last, existing icons unchanged
+  for (const [re, ic] of [[/cash|petty/, 'cash'], [/whatsapp/, 'chat'], [/green/, 'leaf'], [/investor/, 'chart'], [/linkedin/, 'linkedin'], [/organi[sz]er|mac mini/, 'screen'], [/opor|pr ?to ?po/, 'opor'], [/santosh|attend/, 'attendance'], [/prabhu|toshicrm/, 'prabhu'], [/mail/, 'mail'], [/tara|voice|call/, 'voice'], [/expo|exhibition/, 'expo'], [/pragati|progress|growth/, 'growth'], [/suzuki|plant|factory/, 'plant']]) if (re.test(k)) return ic; // v3.9 rev B: new ones last, existing icons unchanged
   return 'letter';
 }
 function botIcon(a, small) {

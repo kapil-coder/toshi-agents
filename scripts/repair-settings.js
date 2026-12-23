@@ -11,9 +11,9 @@ const exists = id => id === 'mr-c' || fs.existsSync(path.join(AG, id + '.md'));
 const hasPhoto = id => ['png', 'jpg', 'jpeg', 'webp'].some(e => fs.existsSync(path.join(AV, id + '.' + e)));
 let s = {}; try { s = JSON.parse(fs.readFileSync(FILE, 'utf8')); } catch {}
 fs.mkdirSync(DIR, { recursive: true }); fs.writeFileSync(path.join(DIR, 'broken-' + Date.now() + '.json'), JSON.stringify(s, null, 1));
-const names = { 'diwali-bot': 'Whatsapp Bot', 'investor-desk': 'Investor Bot', 'linkedin-desk': 'LinkedIn Bot', 'cash-softy': 'Cash Softy', 'greentech-bot': 'Greentech Bot',
+const names = { 'whatsapp-bot': 'WhatsApp Bot', 'investor-desk': 'Investor Bot', 'linkedin-desk': 'LinkedIn Bot', 'cash-softy': 'Cash Softy', 'greentech-bot': 'Greentech Bot',
   'mac-mini-organizer': 'Mac Mini Organizer Bot', 'opor-bot': 'OPOR Bot', 'santosh-attendence-bot': 'Santosh Attendence Bot', 'toshicrm-prabhu-bot': 'ToshiCrm - Prabhu Bot', 'zoho-bot': 'Zoho Bot' };
-const icons = { 'cash-softy': 'cash', 'diwali-bot': 'chat', 'greentech-bot': 'leaf', 'investor-desk': 'chart', 'linkedin-desk': 'linkedin', 'mac-mini-organizer': 'screen',
+const icons = { 'cash-softy': 'cash', 'whatsapp-bot': 'chat', 'greentech-bot': 'leaf', 'investor-desk': 'chart', 'linkedin-desk': 'linkedin', 'mac-mini-organizer': 'screen',
   'opor-bot': 'opor', 'santosh-attendence-bot': 'attendance', 'toshicrm-prabhu-bot': hasPhoto('toshicrm-prabhu-bot') ? 'photo' : 'prabhu' };
 s.names = {}; for (const [k, v] of Object.entries(names)) if (exists(k)) s.names[k] = v;
 s.icons = {}; for (const [k, v] of Object.entries(icons)) if (exists(k)) s.icons[k] = v;
