@@ -9,7 +9,7 @@ const path = require('path');
 const os = require('os');
 const { spawn, execFile } = require('child_process');
 
-const VERSION = 'v3.12 rev C';
+const VERSION = 'v3.12 rev D';
 const PORT = Number(process.env.PORT || 3737);
 const HOST = process.env.HOST || '127.0.0.1'; // local only; use Tailscale later for MacBook/iPhone
 const PROJECT = path.resolve(__dirname, '..');
@@ -1101,11 +1101,17 @@ const loadSchedules = () => readJSON(SCHED_FILE, []);
 const WA_TICK_MS = Number(process.env.TOSHI_WA_TICK_MS) || 5e3, WA_RETRY_MS = Number(process.env.TOSHI_WA_RETRY_MS) || 2 * 60e3;
 const WA_Q_FILE = () => path.join(STORE, 'wa-queue.json'), WA_ST_FILE = () => path.join(STORE, 'wa-state.json');
 const waKeys = new Map(); // per-run key -> { agent } (only Kapil's runs get one; guest runs never)
-function waBotId() { const s = getSettings(); if (s.waAgent && validAgent(s.waAgent)) return s.waAgent; const a = listAgents().find(x => /whatsapp/i.test(x.id)); return a ? a.id : 'whatsapp-bot'; }
+function waBotId() { // v3.12 rev D: the WhatsApp Bot can have any id (Kapil's is 'diwali-bot', shown as "WhatsApp Bot"): pick the bot with its OWN browser whose id or name says WhatsApp / Diwali
+  const s = getSettings(); if (s.waAgent && validAgent(s.waAgent)) return s.waAgent;
+  const all = listAgents().filter(x => x.id !== 'mr-c'), own = all.filter(x => !SHARED_BROWSER.has(x.id));
+  const a = own.find(x => /whatsapp/i.test(x.id)) || own.find(x => /whatsapp/i.test(x.name || '')) || own.find(x => /diwali/i.test(x.id + ' ' + (x.name || ''))) || all.find(x => /whatsapp/i.test(x.id + ' ' + (x.name || '')));
+  return a ? a.id : 'whatsapp-bot'; }
 const waDir = () => path.join(ICLOUD, botDirName(waBotId()));
 const WA_CONTACTS_DEF = { _help: 'Naam: number (91 + 10 digit) ya "group" (group ka naam bilkul WhatsApp jaisa). Toshi Bot v3.12', Mummy: '', 'Guddi Didi': '', 'Jagdish Chacha': '', 'Saurabh Nigam': '', 'Kaisha Pharma': '' };
 function waContacts() {
   const f = path.join(waDir(), 'contacts.json');
+  if (!fs.existsSync(f) && waBotId() !== 'whatsapp-bot') { // v3.12 rev D: rev A-C used icloud/whatsapp-bot by mistake: copy (never move) Kapil's filled list once
+    const old = path.join(ICLOUD, 'whatsapp-bot', 'contacts.json'); try { if (fs.existsSync(old)) { fs.mkdirSync(waDir(), { recursive: true }); fs.copyFileSync(old, f); } } catch {} }
   if (!fs.existsSync(f) && fs.existsSync(ICLOUD)) { try { fs.mkdirSync(waDir(), { recursive: true }); fs.writeFileSync(f, JSON.stringify(WA_CONTACTS_DEF, null, 2)); } catch {} }
   return readJSON(f, {});
 }
@@ -1157,6 +1163,8 @@ function waTick() {
   });
 }
 setInterval(waTick, WA_TICK_MS);
+setTimeout(() => { if (waBotId() === 'whatsapp-bot' || process.env.TOSHI_WA_PORT) return; // v3.12 rev D: close the stray hidden Chrome rev C started on the wrong (empty, QR) profile; its folder is kept
+  try { require('child_process').execFile('pkill', ['-f', '--', '--user-data-dir=' + path.join(os.homedir(), '.toshi-agents', 'chrome-profiles', 'whatsapp-bot')], () => {}); } catch {} }, 5e3);
 function waEnqueue(b) {
   const r = waResolve(b.to); if (r.error) return { error: r.error };
   if (b.file && !fs.existsSync(b.file)) return { error: 'File nahi mili: ' + b.file };
