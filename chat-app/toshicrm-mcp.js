@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Toshi Bot · Prabhu ToshiCrm connector (MCP server) v1.0 rev B (10-11-2026)
+// Toshi Bot · Prabhu ToshiCrm connector (MCP server) v1.1 rev A (24-12-2026: +5 Scout Bot tools, DB-enforced RPCs) — was v1.0 rev B (10-11-2026)
 // Gives every bot clear CRM tools over Supabase (project "toshicrm").
 // Option B (Kapil, 10-11-2026): read + create/update. There is NO delete tool.
 // Secret key: macOS Keychain item "toshicrm-supabase" (set with scripts/toshicrm-key.sh). Never stored in git.
@@ -95,6 +95,32 @@ tool('update_deal', 'Update a deal\'s stage (Cold, Warm, Hot, Negotiation/Review
   if (!Object.keys(patch).length) throw new Error('Give stage or next_follow_up.');
   return rest('PATCH', 'deals', `id=eq.${enc(a.deal_id)}`, patch);
 });
+// ===== Scout Bot tools (v1283c, Kapil 21-12 option A 2B; patch ready 24-12-2026) =====
+// WHERE: chat-app/toshicrm-mcp.js, paste right after the update_deal tool (before "quick self-test").
+// Each tool = one RPC (service_role only). Rules are enforced in the DB; bot cannot bypass.
+const rpc = (fn, args) => rest('POST', 'rpc/' + fn, '', args);
+const SCOUT = 'Scout Bot only. Only leads with lead_source = Scout. Never send anything not returned by scout_send_queue. ';
+const j = (d) => ({ type: 'object', description: d }), arr = (d) => ({ type: 'array', description: d, items: { type: 'object' } });
+
+tool('scout_upsert_journey', SCOUT + 'Create/update the Scout journey of a lead: stage 1-6 (1 research, 2 contacts, 3 draft, 4 approved, 5 reply, 6 done), research {why_now, summary, sources}, contacts [{name,title,email,phone,linkedin,source}], next touch time. Refused if Kapil paused/handed off the lead.',
+  { lead_id: s('Lead id (uuid)'), stage: n('1-6 (optional)'), research: j('{why_now, summary, sources} (optional)'), contacts: arr('[{name,title,email,phone,linkedin,source}] (optional)'), next_touch: s('ISO time (optional)') }, ['lead_id'],
+  a => rpc('tc_scout_bot_upsert_journey', { p_lead: a.lead_id, p_stage: a.stage == null ? null : Number(a.stage), p_research: a.research || null, p_contacts: a.contacts || null, p_next_touch: a.next_touch || null }));
+
+tool('scout_add_draft', SCOUT + 'Add one outreach draft for Kapil to approve in Prabhu > Yoddha > Scout. Max 3 waiting per lead. Bot never approves.',
+  { lead_id: s('Lead id (uuid)'), channel: s('email, whatsapp or linkedin'), to: s('Email / number / LinkedIn URL'), subject: s('Subject (email)'), body: s('Message text (max 5000)') }, ['lead_id', 'channel', 'body'],
+  a => rpc('tc_scout_bot_add_draft', { p_lead: a.lead_id, p_channel: a.channel, p_to: a.to || null, p_subject: a.subject || null, p_body: String(a.body).slice(0, 5000) }));
+
+tool('scout_send_queue', SCOUT + 'Messages Kapil approved and not yet sent (active leads only; WhatsApp max 10 per IST day). Send only these, then call scout_mark_sent.',
+  {}, [], () => rpc('tc_scout_bot_queue', {}));
+
+tool('scout_mark_sent', SCOUT + 'Mark one approved message as sent (after it really went out).',
+  { message_id: s('Message id from scout_send_queue'), thread_id: s('Gmail thread / WA id (optional)') }, ['message_id'],
+  a => rpc('tc_scout_bot_mark_sent', { p_msg: a.message_id, p_thread_id: a.thread_id || null }));
+
+tool('scout_log_reply', SCOUT + 'Log a reply received from the client; journey moves to stage 5.',
+  { lead_id: s('Lead id (uuid)'), channel: s('email, whatsapp or linkedin'), from: s('Sender'), subject: s('Subject (optional)'), body: s('Reply text'), thread_id: s('Thread id (optional)') }, ['lead_id', 'channel'],
+  a => rpc('tc_scout_bot_log_reply', { p_lead: a.lead_id, p_channel: a.channel, p_from: a.from || null, p_subject: a.subject || null, p_body: a.body || '', p_thread_id: a.thread_id || null }));
+// ===== end Scout Bot tools =====
 
 // ---------- quick self-test: node chat-app/toshicrm-mcp.js --test ----------
 if (process.argv.includes('--test')) {
@@ -115,7 +141,7 @@ process.stdin.on('data', d => {
   }
 });
 async function handle(m) {
-  if (m.method === 'initialize') return send({ jsonrpc: '2.0', id: m.id, result: { protocolVersion: (m.params && m.params.protocolVersion) || '2024-11-05', capabilities: { tools: {} }, serverInfo: { name: 'toshicrm', version: '1.0.0' } } });
+  if (m.method === 'initialize') return send({ jsonrpc: '2.0', id: m.id, result: { protocolVersion: (m.params && m.params.protocolVersion) || '2024-11-05', capabilities: { tools: {} }, serverInfo: { name: 'toshicrm', version: '1.1.0' } } });
   if (m.method === 'tools/list') return send({ jsonrpc: '2.0', id: m.id, result: { tools: Object.entries(T).map(([name, t]) => ({ name, description: t.description, inputSchema: t.inputSchema })) } });
   if (m.method === 'tools/call') {
     const t = T[m.params && m.params.name];
