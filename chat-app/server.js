@@ -9,7 +9,7 @@ const path = require('path');
 const os = require('os');
 const { spawn, execFile } = require('child_process');
 
-const VERSION = 'v3.13 rev B';
+const VERSION = 'v3.14 rev A';
 const PORT = Number(process.env.PORT || 3737);
 const HOST = process.env.HOST || '127.0.0.1'; // local only; use Tailscale later for MacBook/iPhone
 const PROJECT = path.resolve(__dirname, '..');
@@ -1542,6 +1542,36 @@ async function runPreflight(agent) {
 }
 const PF_FILE = path.join(STORE, 'preflight.json'), PF_ALERT_FILE = () => path.join(STORE, 'preflight-alerts.json');
 const pfBad = r => r.items.filter(i => i.level === 'bad');
+// v3.14 rev A (Kapil 24-12-2026 "saarein bots ka health check", GO on the mock): 🩺 one tap = every bot's free pre-flight + WhatsApp sender, one card + report; push only if red
+const HEALTH_FILE = () => path.join(STORE, 'health-last.json');
+let healthBusy = null;
+function healthAll(why) {
+  if (healthBusy) return healthBusy;
+  healthBusy = (async () => {
+    mcpCache = null; const rows = [];
+    for (const a of listAgents()) {
+      if (a.paused) { rows.push({ id: a.id, name: a.name, level: 'paused', items: [] }); continue; }
+      let r; try { r = await runPreflight(a.id); } catch (e) { r = { items: [{ name: 'Pre-flight', level: 'bad', info: String(e.message || e).slice(0, 100), fix: '🔄 Re-check' }] }; }
+      const items = r.items.filter(i => i.level === 'bad' || i.level === 'warn');
+      rows.push({ id: a.id, name: a.name, level: items.some(i => i.level === 'bad') ? 'bad' : items.length ? 'warn' : 'ok', items, okNames: r.items.filter(i => i.level === 'ok').map(i => i.name) });
+    }
+    const wa = await new Promise(res => { let done = false; const t = setTimeout(() => { done = true; res(waState()); }, 90e3); try { waCheck(st => { if (!done) { clearTimeout(t); res(st); } }); } catch { clearTimeout(t); res(waState()); } });
+    const w = rows.find(x => x.id === waBotId());
+    if (w && !w.paused && wa && wa.ready === false) { w.items.push({ name: '📱 WhatsApp sender', level: 'bad', info: wa.err || 'ready nahi', fix: '🔴 Live → 🖱 Control (' + w.name + ')' }); w.level = 'bad'; }
+    else if (w && wa && wa.ready) (w.okNames = w.okNames || []).push('📱 WhatsApp sender');
+    const ord = { bad: 0, warn: 1, ok: 2, paused: 3 }; rows.sort((x, y) => ord[x.level] - ord[y.level] || byName(x, y));
+    const n = k => rows.filter(x => x.level === k).length, out = { at: Date.now(), stamp: stamp(), why: why || 'tap', red: n('bad'), warn: n('warn'), ok: n('ok'), paused: n('paused'), rows };
+    writeJSON(HEALTH_FILE(), out);
+    try { const d = path.join(ICLOUD, 'reports'); fs.mkdirSync(d, { recursive: true }); const L = ['# 🩺 Toshi Bot health check · ' + out.stamp + ' IST', '', 'Toshi Bot ' + VERSION, '', '🟢 ' + out.ok + ' theek · 🟡 ' + out.warn + ' dhyan · 🔴 ' + out.red + ' kharab · ⏸ ' + out.paused + ' paused', ''];
+      for (const x of rows) { L.push('- ' + ({ bad: '🔴', warn: '🟡', ok: '🟢', paused: '⏸' })[x.level] + ' **' + x.name + '**' + (x.level === 'paused' ? ' (paused, check skip)' : '')); for (const i of x.items) L.push('  - ' + i.name + ': ' + (i.info || '') + ' → ' + i.fix); }
+      fs.writeFileSync(path.join(d, 'health-' + nowIST().date.split('-').reverse().join('-') + '.md'), L.join('\n') + '\n'); } catch {}
+    if (out.red) notify('Toshi Bot: 🔴 Health check: ' + out.red + ' bot kharab', rows.filter(x => x.level === 'bad').map(x => x.name + ': ' + x.items.filter(i => i.level === 'bad').map(i => i.name).join(', ')).join(' · ').slice(0, 190));
+    return out;
+  })().finally(() => { healthBusy = null; });
+  return healthBusy;
+}
+setInterval(() => { const s = getSettings(), h = s.healthAuto; if (!h || !h.on) return; const n = nowIST(), t = h.time || '07:30', hm = String(Math.floor(n.min / 60)).padStart(2, '0') + ':' + String(n.min % 60).padStart(2, '0');
+  if (hm !== t || h.last === n.date) return; s.healthAuto = { ...h, last: n.date }; writeJSON(SETTINGS_FILE, s); healthAll('auto ' + t).catch(() => {}); }, 30e3);
 function pfSchedule(id, t, alert) { // check one schedule time; save the result on the schedule; red = chat card + one push
   const s0 = loadSchedules().find(x => x.id === id); if (!s0 || !validAgent(s0.agent)) return;
   runPreflight(s0.agent).catch(e => ({ at: Date.now(), ok: false, items: [{ name: 'Pre-flight', level: 'bad', info: String(e.message || e).slice(0, 100), fix: '🔄 Re-check' }] })).then(r => {
@@ -2325,9 +2355,11 @@ const server = http.createServer(async (req, res) => {
       return json(res, r.code, r.error ? { error: r.error } : { ok: true, queue: r.queue });
     }
     if (url.pathname === '/api/preflight') { // v3.10 rev V (owner only: guests never reach this)
-      if (req.method === 'GET') return json(res, 200, { on: pfOn(), last: readJSON(PF_FILE, {}), needs: Object.fromEntries(listAgents().map(a => [a.id, botNeeds(a.id)])), held: loadSchedules().filter(s => s.hold && Object.values(s.hold).some(h => h.date === nowIST().date)).map(s => ({ id: s.id, agent: s.agent, times: Object.keys(s.hold) })) });
+      if (req.method === 'GET') return json(res, 200, { health: readJSON(HEALTH_FILE(), null), healthAuto: getSettings().healthAuto || { on: false, time: '07:30' }, healthBusy: !!healthBusy, on: pfOn(), last: readJSON(PF_FILE, {}), needs: Object.fromEntries(listAgents().map(a => [a.id, botNeeds(a.id)])), held: loadSchedules().filter(s => s.hold && Object.values(s.hold).some(h => h.date === nowIST().date)).map(s => ({ id: s.id, agent: s.agent, times: Object.keys(s.hold) })) });
       const b = await readBody(req);
       if (b.action === 'toggle') { const st = getSettings(); st.preflight = !!b.on; writeJSON(SETTINGS_FILE, st); return json(res, 200, { ok: true }); }
+      if (b.action === 'checkAll') return json(res, 200, await healthAll('tap'));
+      if (b.action === 'healthAuto') { const st = getSettings(); st.healthAuto = { ...(st.healthAuto || {}), on: !!b.on, time: /^\d\d:\d\d$/.test(b.time || '') ? b.time : (st.healthAuto || {}).time || '07:30' }; writeJSON(SETTINGS_FILE, st); return json(res, 200, { ok: true }); }
       if (b.action === 'check') { if (!validAgent(b.agent)) return json(res, 404, { error: 'Unknown agent' }); mcpCache = null; return json(res, 200, await runPreflight(b.agent)); }
       if (b.action === 'recheck' || b.action === 'skip') { const list = loadSchedules(), s = list.find(x => x.id === b.id); const t = String(b.t || ''); if (!s || !(s.times || []).includes(t)) return json(res, 404, { error: 'Schedule not found' });
         if (b.action === 'skip') { s.last = s.last || {}; s.last[t] = nowIST().date; if (s.hold) delete s.hold[t]; saveSchedules(list); const c = loadChat(s.agent); c.messages.push({ who: 'bot', text: '⏭ Aaj ka ' + t + ' IST schedule skip kiya (Kapil).', at: stamp() }); saveChat(s.agent, c); return json(res, 200, { ok: true }); }

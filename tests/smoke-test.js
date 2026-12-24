@@ -613,6 +613,11 @@ const fails = []; const check = (ok, what) => { console.log((ok ? '  ✓ ' : '  
       const pc = await p.evaluate(() => fetch('/api/preflight', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'check', agent: 'en-50129' }) }).then(r => r.json()));
       const gm = (pc.items || []).find(i => /Gmail/.test(i.name)), li = (pc.items || []).find(i => /LinkedIn/.test(i.name));
       check((pg.needs['en-50129'] || []).join(',') === 'mcp__claude_ai_Gmail,site:linkedin' && pc.ok === false && gm && gm.level === 'bad' && /Reconnect/.test(gm.fix) && li && li.level === 'info' && !(pc.items || []).some(i => /Supabase/.test(i.name)), 'Pre-flight: needs learnt from runs (Gmail + LinkedIn), Gmail needing login = red with fix, closed browser = info, unused connectors not checked');
+      { const h = await p.evaluate(() => fetch('/api/preflight', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'checkAll' }) }).then(r => r.json()));
+        const en = (h.rows || []).find(x => x.id === 'en-50129'), inv = (h.rows || []).find(x => x.id === 'investor-desk'), g2 = await p.evaluate(() => fetch('/api/preflight').then(r => r.json()));
+        const ui = await p.evaluate(h => { showHealth(h); return document.getElementById('hcCard').textContent; }, h);
+        check(h.red >= 1 && en && en.level === 'bad' && (h.rows[0] || {}).level === 'bad' && en.items.some(i => /Gmail/.test(i.name) && /Reconnect/.test(i.fix)) && g2.health && g2.health.at === h.at
+          && fs.readdirSync(path.join(tmp, 'icloud', 'reports')).some(f => /^health-\d\d-\d\d-\d{4}\.md$/.test(f)) && /🔴 1|🔴 [1-9]/.test(ui) && /Fix: /.test(ui), '🩺 Health check: all bots in one card, red first with fix, report saved (v3.14)'); }
       const t = new Date(Date.now() + 5.5 * 3600e3).toISOString().slice(11, 16);
       await p.evaluate(t => fetch('/api/schedules', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ agent: 'en-50129', times: t, days: [], task: 'pfholdtest' }) }), t);
       let sc = null, msgs = [];

@@ -13,7 +13,7 @@
 <meta name="theme-color" content="#16202f">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&family=Manrope:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap">
 <style>
-/* Toshi Bot Chat App v3.13 rev B (24-12-2026). Same look as the approved mock. */
+/* Toshi Bot Chat App v3.14 rev A (24-12-2026). Same look as the approved mock. */
 :root{
   --bg:#eef1f6; --surface:#ffffff; --surface-2:#f4f6fa; --line:#d9deea;
   --fg:#16202f; --muted:#5d6a80; --accent:#e58a1f; --accent-ink:#ffffff;
@@ -320,6 +320,7 @@ label:has(> input[type=checkbox]:checked){color:var(--fg)}
 .hbtn{border:1px solid var(--line);background:var(--surface);border-radius:50%;width:32px;height:32px;display:grid;place-items:center;font-size:15px;cursor:pointer;flex:none;padding:0}
 @media (prefers-reduced-motion:reduce){*{animation:none!important}}
 .revbtn{margin-left:auto;font-size:12px;padding:3px 8px}.revcard{border-radius:10px;padding:8px 10px;margin:6px 0;border:1px solid var(--line,#ccc)}.revcard.rfail{background:#c0392b18;border-color:#c0392b66}.revcard.rpass{background:#1a7f3718;border-color:#1a7f3766}.revcard .revn{font-size:13px;margin:2px 0 6px}
+.hcGo{width:100%;font-weight:600;padding:10px}.hcCard{border:1px solid var(--line,#ddd);border-radius:12px;padding:10px;margin-top:8px}.hcSum{display:flex;gap:6px;margin:8px 0}.hcP{flex:1;text-align:center;border-radius:8px;padding:6px;font-weight:700;font-size:13px}.hcP.g{background:#dcfce7;color:#166534}.hcP.y{background:#fef9c3;color:#854d0e}.hcP.r{background:#fee2e2;color:#991b1b}.hcRow{display:flex;gap:8px;align-items:flex-start;justify-content:space-between;border-top:1px solid var(--line,#eee);padding:7px 0}.hcNm{font-weight:600}.hcFix{font-size:12px;color:var(--accent,#0b6efd)}
 </style>
 <style id="layout38">
 /* ---------- v3.8 rev A: Mac = Design B (one thin header line, hides while reading); phone = Design A (bot list screen + full-screen chat) ---------- */
@@ -635,6 +636,10 @@ label:has(> input[type=checkbox]:checked){color:var(--fg)}
       <h4 style="margin:10px 0 0">🛫 Pre-flight</h4>
       <div class="note">Free check (no Claude run) 15 min before every schedule: internet, Claude login, iCloud, disk, the connectors and sites the bot used (last 30 days). Red = phone alert + the run is ⏸ held (re-check every 5 min, max 1 h).</div>
       <div class="btns"><label><input type="checkbox" id="pfOn"> ON</label><span class="msg" id="pfMsg"></span></div>
+      <div class="hcBox"><button type="button" class="btn hcGo" id="hcAll">🩺 Sab bots check karo</button>
+        <div class="note">Free check (koi Claude run nahi) · 30–60 sec · 🔴 ho to hi push</div>
+        <div class="btns"><label><input type="checkbox" id="hcAuto"> ⏰ Roz apne aap</label><input type="time" id="hcTime" value="07:30" style="width:7em"><span class="msg" id="hcMsg"></span></div>
+        <div id="hcCard"></div></div>
       <div class="authc" id="pfBox"><div class="note">Loading…</div></div>
       <h4 style="margin:10px 0 0">🔔 App notifications (this device)</h4>
       <div class="note">Grok-style: bot name + the reply's first lines; tap opens that bot. Private (Apple / browser encrypted push). iPhone: open Toshi Bot from the Home Screen icon first (Safari → Share → Add to Home Screen), then tap below. Each bot can be muted in My agents (🔔 / 🔕).</div>
@@ -1881,6 +1886,7 @@ $('crmTest').onclick = () => { $('crmMsg').textContent = 'Testing…'; crmCall({
 $('tmNow').onclick = () => post('/api/team', { action: 'checkNow' }).then(() => { $('tmMsg').textContent = 'Checking… see WhatsApp Bot chat'; }).catch(e => { $('tmMsg').textContent = e.message; });
 async function loadPreflight() { // v3.10 rev V
   const box = $('pfBox'); if (!box) return; let d; try { d = await (await fetch('/api/preflight')).json(); } catch { return; }
+  showHealth(d.health); if ($('hcAuto')) { $('hcAuto').checked = !!(d.healthAuto || {}).on; $('hcTime').value = (d.healthAuto || {}).time || '07:30'; }
   $('pfOn').checked = d.on !== false; box.replaceChildren();
   const lv = { ok: '✅', warn: '⚠️', bad: '❌', info: 'ℹ️' };
   for (const a of agents) { const need = (d.needs || {})[a.id] || [], last = (d.last || {})[a.id];
@@ -1894,6 +1900,26 @@ async function loadPreflight() { // v3.10 rev V
   if (!box.children.length) box.append(el('div', 'note', 'Bots ne abhi tak koi connector / site use nahi kiya. Pehle run ke baad yahan dikhega.'));
   for (const h of d.held || []) box.prepend(el('div', 'note', '⏸ Held: ' + ((agents.find(a => a.id === h.agent) || {}).name || h.agent) + ' · ' + h.times.join(', ')));
 }
+// v3.14 rev A: 🩺 health check card (Kapil 24-12-2026)
+function showHealth(h) {
+  const c = $('hcCard'); if (!c) return; c.replaceChildren(); if (!h) return;
+  const card = el('div', 'hcCard'); card.append(el('b', null, '🩺 Health check · ' + h.stamp + ' IST'));
+  const sum = el('div', 'hcSum'); sum.append(el('span', 'hcP g', '🟢 ' + h.ok + ' theek'), el('span', 'hcP y', '🟡 ' + h.warn + ' dhyan'), el('span', 'hcP r', '🔴 ' + h.red + ' kharab')); card.append(sum);
+  const dot = { bad: '🔴', warn: '🟡', ok: '🟢', paused: '⏸' };
+  for (const x of h.rows || []) { const r = el('div', 'hcRow'), t = el('div');
+    t.append(el('div', 'hcNm', dot[x.level] + ' ' + x.name));
+    if (x.level === 'paused') t.append(el('div', 'note', 'Paused: check skip'));
+    else if (!x.items.length) t.append(el('div', 'note', (x.okNames || []).join(' ✓ · ') + ((x.okNames || []).length ? ' ✓' : 'Theek')));
+    for (const i of x.items) { t.append(el('div', 'note', i.name + (i.info ? ': ' + i.info : ''))); t.append(el('div', 'hcFix', 'Fix: ' + i.fix)); }
+    r.append(t);
+    if (x.level === 'bad' || x.level === 'warn') { const b = el('button', 'btn', '🔄 Re-check'); b.type = 'button'; b.onclick = () => { b.disabled = true; b.textContent = '…'; post('/api/preflight', { action: 'check', agent: x.id }).then(y => { b.textContent = y.ok ? '✅ ab theek' : '❌ abhi bhi'; }).catch(() => { b.textContent = '⚠️'; }); }; r.append(b); }
+    card.append(r); }
+  card.append(el('div', 'note', 'Report: icloud/reports/health-' + new Date(h.at).toLocaleDateString('en-GB', { timeZone: 'Asia/Kolkata' }).replace(/\//g, '-') + '.md'));
+  c.append(card);
+}
+if ($('hcAll')) $('hcAll').onclick = () => { const b = $('hcAll'); b.disabled = true; b.textContent = '🩺 Check ho raha hai…'; post('/api/preflight', { action: 'checkAll' }).then(h => { showHealth(h); $('hcMsg').textContent = ''; }).catch(e => { $('hcMsg').textContent = e.message; }).finally(() => { b.disabled = false; b.textContent = '🩺 Sab bots check karo'; }); };
+const hcSave = () => post('/api/preflight', { action: 'healthAuto', on: $('hcAuto').checked, time: $('hcTime').value }).then(() => { $('hcMsg').textContent = 'Saved ✓'; }).catch(e => { $('hcMsg').textContent = e.message; });
+if ($('hcAuto')) { $('hcAuto').onchange = hcSave; $('hcTime').onchange = hcSave; }
 async function loadSettings() {
   loadTeam().catch(settingsLoadFailed);
   loadUsage().catch(() => { $('usageBox').textContent = 'Usage not available.'; });
