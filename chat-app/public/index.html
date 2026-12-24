@@ -13,7 +13,7 @@
 <meta name="theme-color" content="#16202f">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&family=Manrope:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap">
 <style>
-/* Toshi Bot Chat App v3.14 rev B (24-12-2026). Same look as the approved mock. */
+/* Toshi Bot Chat App v3.15 rev A (24-12-2026). Same look as the approved mock. */
 :root{
   --bg:#eef1f6; --surface:#ffffff; --surface-2:#f4f6fa; --line:#d9deea;
   --fg:#16202f; --muted:#5d6a80; --accent:#e58a1f; --accent-ink:#ffffff;
@@ -1947,13 +1947,14 @@ async function loadSettings() {
       const ap = el('button', 'btn', g.canApprove ? '✅ Can approve docs: ON' : 'Can approve docs: OFF'); ap.type = 'button'; ap.title = 'ON: their Haan counts for document changes in their bots (you get a note to check / undo)';
       ap.onclick = () => post('/api/settings', { action: 'guestApprove', id: g.id }).then(loadSettings);
       const rd = g.reads || { tools: [], ids: [] }; // v3.10 rev T: read-only Google connectors, locked to listed folders
-      const rb = el('button', 'btn', rd.tools.length ? '📖 Read: ' + rd.tools.join(', ') + ' · ' + rd.ids.length + ' folder/file' : '📖 Read access: OFF'); rb.type = 'button'; rb.title = 'Let their bot READ Google Drive / Sheets / Docs / Slides, only inside the folders / files you list';
+      const rb = el('button', 'btn', rd.tools.length ? (rd.write ? '✏️ Read + Sheets write: ' : '📖 Read: ') + rd.tools.join(', ') + ' · ' + rd.ids.length + ' folder/file' : '📖 Read access: OFF'); rb.type = 'button'; rb.title = 'Let their bot READ Google Drive / Sheets / Docs / Slides, only inside the folders / files you list';
       const rp = el('div', 'gread'); rp.hidden = true;
       const ck = ['drive', 'sheets', 'docs', 'slides'].map(t => { const l = el('label'); const c = el('input'); c.type = 'checkbox'; c.value = t; c.checked = rd.tools.includes(t); l.append(c, document.createTextNode(' Google ' + t[0].toUpperCase() + t.slice(1) + ' ')); return l; });
+      const wl = el('label'); const wc = el('input'); wc.type = 'checkbox'; wc.checked = !!rd.write; wl.append(wc, document.createTextNode(' ✏️ Sheets mein likh bhi sakta hai (sirf in folders ki Sheets: cells / rows; delete, share kabhi nahi)')); // v3.15 rev A
       const ta = el('textarea'); ta.rows = 3; ta.placeholder = 'Drive folder / file links, one per line (e.g. the CENELAC folder + the tracker sheet)'; ta.value = rd.ids.map(x => 'https://drive.google.com/drive/folders/' + x).join('\n'); ta.style.width = '100%';
       const sv = el('button', 'btn pri', 'Save read access'); sv.type = 'button'; const rm2 = el('span', 'msg');
-      sv.onclick = () => post('/api/settings', { action: 'guestReads', id: g.id, tools: ck.map(l => l.firstChild).filter(c => c.checked).map(c => c.value), links: ta.value }).then(() => loadSettings()).catch(e => { rm2.textContent = e.message; });
-      rp.append(el('div', 'opts'), ta, el('div', 'note', 'Only reading. Writes, shares, deletes stay blocked. Files outside these folders are blocked. Gmail / CRM / Zoho / Supabase never.'), sv, rm2); rp.firstChild.append(...ck);
+      sv.onclick = () => post('/api/settings', { action: 'guestReads', id: g.id, tools: ck.map(l => l.firstChild).filter(c => c.checked).map(c => c.value), links: ta.value, write: wc.checked }).then(() => loadSettings()).catch(e => { rm2.textContent = e.message; });
+      rp.append(el('div', 'opts'), ta, el('div', 'note', 'Only reading. Writes, shares, deletes stay blocked. Files outside these folders are blocked. Gmail / CRM / Zoho / Supabase never.'), wl, sv, rm2); rp.firstChild.append(...ck);
       rb.onclick = () => { rp.hidden = !rp.hidden; };
       top.append(ap, rb, pz, rm); it.append(top, rp); gl.append(it);
     }

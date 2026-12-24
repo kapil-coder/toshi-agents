@@ -1,4 +1,5 @@
-// Toshi Bot guest-read hook v0.1 (15-12-2026, v3.10 rev T)
+// Toshi Bot guest-read hook v0.2 (24-12-2026, v3.15 rev A: Kapil GO — guest may WRITE Sheets cells / rows inside the listed folders when TOSHI_GUEST_WRITE=sheets)
+// was v0.1 (15-12-2026, v3.10 rev T)
 // Guest runs only (env TOSHI_GUEST=1, set by the app). Kapil's own runs: this hook does nothing.
 // Kapil decided (15-12-2026): a guest may READ Google Drive / Sheets / Docs / Slides, but ONLY inside the
 // folders / files Kapil listed for that guest (TOSHI_GUEST_ROOTS). Every write, share, delete, send = blocked.
@@ -50,7 +51,9 @@ process.stdin.on('data', d => raw += d).on('end', () => {
     process.exit(0);
   }
   if (!svc || !tools.includes(svc)) { log(false, 'connector not allowed'); return deny('this connector is not allowed for a guest (' + tool + '). Kapil must ask for this.'); }
-  if (!OPS[svc].includes(op)) { log(false, 'not a read'); return deny('only reading is allowed for a guest; ' + op + ' is blocked.'); }
+  const WRITE = { sheets: ['update_values', 'append_values', 'update_formulas', 'insert_dimension'] }; // never: update_spreadsheet (can delete tabs), batch_clear, copy, Drive changes
+  const canWrite = (process.env.TOSHI_GUEST_WRITE || '').split(/\s+/).includes(svc) && (WRITE[svc] || []).includes(op);
+  if (!OPS[svc].includes(op) && !canWrite) { log(false, 'not allowed'); return deny((WRITE[svc] && (process.env.TOSHI_GUEST_WRITE || '').includes(svc) ? 'for a guest only writing cells / adding rows is allowed; ' : 'only reading is allowed for a guest; ') + op + ' is blocked.'); }
   if (op === 'search_files') {
     if (lockedTo(inp.query)) { log(true, inp.query); process.exit(0); }
     log(false, inp.query);
@@ -60,5 +63,6 @@ process.stdin.on('data', d => raw += d).on('end', () => {
   if (!ids.length) { log(false, 'no file id'); return deny('a file id is needed.'); }
   const bad = ids.filter(v => !allowed.has(v));
   if (bad.length) { log(false, bad.join(',')); return deny('file ' + bad[0] + ' is outside the folders Kapil shared for guests. Find files with a Drive search locked to the project folder first.'); }
+  if (canWrite) { try { if (process.env.TOSHI_GUEST_LOG) fs.appendFileSync(process.env.TOSHI_GUEST_LOG, JSON.stringify({ at: new Date().toISOString(), guest: process.env.TOSHI_GUEST_NAME || '', agent: process.env.TOSHI_AGENT || '', ok: true, write: true, tool, what: ids[0] + (inp.range ? ' ' + inp.range : '') }) + '\n'); } catch (_) {} process.exit(0); }
   log(true, ids.join(',')); process.exit(0);
 });
