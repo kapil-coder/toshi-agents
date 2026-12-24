@@ -83,6 +83,7 @@ setInterval(()=>{document.body.style.paddingLeft=(Date.now()%2)+'px'},16)</scrip
 const waSrv = require('http').createServer((q, r) => { r.writeHead(200, { 'Content-Type': 'text/html' }); r.end(FAKE_WA); }).listen(WAP);
 // v3.13 rev A: Kapil's WhatsApp Bot had the id diwali-bot: the app renames it to whatsapp-bot on start (folders, chat, schedules, settings)
 fs.mkdirSync(path.join(tmp, 'icloud', 'diwali-bot', 'work'), { recursive: true }); fs.writeFileSync(path.join(tmp, 'icloud', 'diwali-bot', 'contacts.json'), JSON.stringify({ Mummy: '98765 43210', Family: 'group', 'Guddi Didi': '' }));
+fs.writeFileSync(path.join(tmp, 'icloud', 'wa-queue.json'), JSON.stringify([{ id: 'wastuck1', name: 'Dana', phone: '919000000000', text: 'stuck test', status: 'sending', tries: 1, ts: Date.now() - 600e3, from: 'mr-c' }])); // v3.14 rev B
 fs.mkdirSync(path.join(tmp, 'icloud', 'whatsapp-bot'), { recursive: true }); fs.writeFileSync(path.join(tmp, 'icloud', 'whatsapp-bot', 'contacts.json'), '{}');
 fs.writeFileSync(path.join(tmp, '.claude', 'agents', 'diwali-bot.md'), '---\nname: diwali-bot\ndescription: WhatsApp Web bot\nmodel: inherit\n---\nYou send WhatsApp messages.\n');
 fs.mkdirSync(path.join(tmp, 'icloud', 'chats'), { recursive: true }); fs.writeFileSync(path.join(tmp, 'icloud', 'chats', 'diwali-bot.json'), JSON.stringify({ messages: [{ role: 'user', text: 'Mummy ko ram ram' }] }));
@@ -583,6 +584,8 @@ const fails = []; const check = (ok, what) => { console.log((ok ? '  ✓ ' : '  
       const nk = execSync('node scripts/wa.js send Mummy "hi" || true', { cwd: tmp, env: { ...process.env, TOSHI_PORT: String(PORT), TOSHI_WA_KEY: '' } }).toString();
       check(/Sirf Kapil ke bot runs/.test(nk), 'WhatsApp Pakka: no run key (guest / outside) = refused');
       const ws = await p.evaluate(() => fetch('/api/wa/status').then(r => r.json()));
+      { const q = JSON.parse(fs.readFileSync(path.join(tmp, 'icloud', 'wa-queue.json'), 'utf8')), y = q.find(z => z.id === 'wastuck1');
+        check(y && y.status === 'failed' && y.unsure && /pakka nahi/.test(y.err) && !q.some(z => z.status === 'sending'), 'WhatsApp: message stuck in "sending" after restart = failed (pakka nahi) + push, never resent twice (v3.14 rev B)'); }
       check(ws.ready && ws.lastSent && ws.lastSent.name === 'Family' && ws.queue === 0, 'WhatsApp Pakka: status chip data (ready, last sent, queue 0)');
       { const I = path.join(tmp, 'icloud'), ag = await p.evaluate(() => fetch('/api/agents').then(r => r.json())), list = ag.agents || ag, ids = list.map(x => x.id), sc = JSON.parse(fs.readFileSync(path.join(I, 'schedules.json'), 'utf8')).find(x => x.id === 'swa'), st = JSON.parse(fs.readFileSync(path.join(I, 'app-settings.json'), 'utf8'));
         check(ids.includes('whatsapp-bot') && !ids.includes('diwali-bot') && fs.existsSync(path.join(tmp, '.claude', 'agents', 'whatsapp-bot.md')) && !fs.existsSync(path.join(tmp, '.claude', 'agents', 'diwali-bot.md')) && /name: whatsapp-bot/.test(fs.readFileSync(path.join(tmp, '.claude', 'agents', 'whatsapp-bot.md'), 'utf8')), 'Rename: bot id diwali-bot → whatsapp-bot (agent file, list) (v3.13)');

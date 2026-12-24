@@ -9,7 +9,7 @@ const path = require('path');
 const os = require('os');
 const { spawn, execFile } = require('child_process');
 
-const VERSION = 'v3.14 rev A';
+const VERSION = 'v3.14 rev B';
 const PORT = Number(process.env.PORT || 3737);
 const HOST = process.env.HOST || '127.0.0.1'; // local only; use Tailscale later for MacBook/iPhone
 const PROJECT = path.resolve(__dirname, '..');
@@ -1143,8 +1143,9 @@ function waTick() {
   if (waBusy) return; const q = waQ(), now = Date.now();
   for (const x of q) if (x.status === 'queued' && x.ttl && now - x.ts > x.ttl * 60e3) { x.status = 'expired'; x.err = x.ttl + ' min purana ho gaya, chhoda'; x.done = stamp(); waSaveQ(q); notify('⏭ WhatsApp: ' + x.name + ' ko purana message nahi bheja', String(x.text).slice(0, 80)); return; }
   const x = q.find(y => y.status === 'queued' && (y.next || 0) <= now); if (!x) return;
-  waBusy = true; x.status = 'sending'; x.tries = (x.tries || 0) + 1; waSaveQ(q);
-  waPort(port => {
+  waBusy = true; waBusyAt = Date.now(); x.status = 'sending'; x.sendingAt = Date.now(); x.tries = (x.tries || 0) + 1; waSaveQ(q);
+  try {
+  waPort(port => { try {
   const go = file => waRunJob({ mode: 'send', port, base: process.env.TOSHI_WA_BASE || '', phone: x.phone, group: x.group, text: x.text, file, shot: waProof(x.name) }, r => {
     waBusy = false; const q2 = waQ(), y = q2.find(z => z.id === x.id); if (!y) return;
     if (r.ok) { Object.assign(y, { status: 'sent', tick: r.tick || '', header: r.header || '', shot: waRel(waProof(y.name)), err: '', done: stamp() });
@@ -1160,8 +1161,21 @@ function waTick() {
   });
   if (x.file && /\.html?$/i.test(x.file)) { const png = path.join(os.tmpdir(), 'toshi-wa-' + x.id + '.png'); waRunJob({ mode: 'render', port, file: x.file, out: png }, r => r.ok ? go(png) : (waBusy = false, (() => { const q2 = waQ(), y = q2.find(z => z.id === x.id); if (y) { y.status = 'failed'; y.err = 'HTML se photo nahi bani: ' + (r.err || ''); y.done = stamp(); waSaveQ(q2); notify('🔴 WhatsApp nahi gaya: ' + y.name, y.err.slice(0, 120), { agent: y.from }); } })())); }
   else go(x.file || '');
-  });
+  } catch (e) { waUnstick('app error: ' + String(e.message || e).slice(0, 80)); } });
+  } catch (e) { waUnstick('app error: ' + String(e.message || e).slice(0, 80)); }
 }
+// v3.14 rev B (Kapil 24-12-2026 "whatsapp mein things are stucking up"): a message could stay "sending" for ever
+// (app restart / Update app in the middle of a send, or an error that left waBusy on). Now: never auto-resend (could go twice),
+// mark it "failed: pakka nahi" + push, so Kapil checks WhatsApp Web and the queue moves on.
+let waBusyAt = 0;
+function waUnstick(why) {
+  waBusy = false; const q = waQ(); let n = 0;
+  for (const y of q) if (y.status === 'sending') { n++; Object.assign(y, { status: 'failed', unsure: true, done: stamp(), err: 'Bhejte waqt atak gaya (' + why + '). Gaya ya nahi pakka nahi: WhatsApp Web mein ' + y.name + ' ki chat dekhein; nahi gaya ho to bot ko dobara bhejne ko kahein' });
+    notify('⚠️ WhatsApp atka: ' + y.name, 'Gaya ya nahi pakka nahi. 🔴 Live (' + agentName(waBotId()) + ') mein chat dekhein'); }
+  if (n) waSaveQ(q); return n;
+}
+setTimeout(() => { if (!waBusy) waUnstick('app restart'); }, 5e3); // on start: nothing can really be sending yet
+setInterval(() => { if (waBusy && waBusyAt && Date.now() - waBusyAt > 6 * 60e3) waUnstick('6 min se jawab nahi'); }, 60e3);
 setInterval(waTick, WA_TICK_MS);
 // v3.13 rev A (23-12-2026, Kapil "diwali bot ka naam har jagah se hata do"): one-time rename of bot id diwali-bot -> whatsapp-bot,
 // on the first start after Update app. Nothing is deleted: clashing old folders go to _superseded / *.old-<time>. Report: icloud/shared/work/whatsapp-bot-rename-report.md
@@ -1210,7 +1224,7 @@ function waEnqueue(b) {
 }
 // 🩺 health check: 30 min before any WhatsApp schedule (and at most once an hour); nothing is sent
 function waCheck(cb) {
-  if (waBusy) return cb && cb(waState()); waBusy = true;
+  if (waBusy) return cb && cb(waState()); waBusy = true; waBusyAt = Date.now();
   waPort(port => waRunJob({ mode: 'check', port, base: process.env.TOSHI_WA_BASE || '', shot: path.join(waDir(), 'sent', 'last-check.jpg') }, r => {
     waBusy = false; const was = waState(); const st = waSetState({ ready: !!r.ok, err: r.ok ? '' : r.err, checkedAt: stamp(), checkedTs: Date.now() });
     if (!r.ok && was.ready !== false) notify('🔴 WhatsApp ready nahi', (r.err || '') + ' · Fix: 🔴 Live → 🖱 Control (' + agentName(waBotId()) + ')');
