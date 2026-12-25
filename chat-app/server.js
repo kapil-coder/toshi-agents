@@ -9,7 +9,7 @@ const path = require('path');
 const os = require('os');
 const { spawn, execFile } = require('child_process');
 
-const VERSION = 'v3.15 rev A';
+const VERSION = 'v3.15 rev B';
 const PORT = Number(process.env.PORT || 3737);
 const HOST = process.env.HOST || '127.0.0.1'; // local only; use Tailscale later for MacBook/iPhone
 const PROJECT = path.resolve(__dirname, '..');
@@ -1159,7 +1159,7 @@ function waTick() {
       try { fs.appendFileSync(SENDS_FILE, JSON.stringify({ t: stamp(), agent: y.from, tool: 'whatsapp-send', to: y.name }) + '\n'); } catch {}
       try { fs.mkdirSync(path.join(waDir(), 'sent'), { recursive: true }); fs.appendFileSync(path.join(waDir(), 'sent', 'log.jsonl'), JSON.stringify({ at: stamp(), from: y.from, to: y.name, text: y.text, file: y.file || '', tick: r.tick || '' }) + '\n'); } catch {}
     } else {
-      y.err = r.err || 'failed'; if (r.login) waSetState({ ready: false, err: r.err, at: stamp() });
+      y.err = r.err || 'failed'; if (r.unsure) y.unsure = true; if (r.login) waSetState({ ready: false, err: r.err, at: stamp() });
       if (y.tries < 2 && !r.noRetry) { y.status = 'queued'; y.next = Date.now() + WA_RETRY_MS; }
       else { y.status = 'failed'; y.done = stamp(); notify('🔴 WhatsApp nahi gaya: ' + y.name, y.err.slice(0, 110) + (r.login ? ' · Fix: 🔴 Live → 🖱 Control (' + agentName(waBotId()) + ') se QR scan' : ' · Fix: 🔴 Live (' + agentName(waBotId()) + ') dekhein, phir bot se dobara bhejne ko kahein'), { agent: y.from }); }
     }
@@ -1440,7 +1440,8 @@ function mcpList() {
     for (const line of String(out || '').split('\n')) {
       const m = /^(.+?):\s+(.*?)\s+-\s+(.*)$/.exec(line.trim()); if (!m || /^checking/i.test(m[1])) continue;
       const id = 'mcp__' + m[1].trim().replace(/[^A-Za-z0-9_-]/g, '_');
-      rows.push({ id, name: m[1].trim(), ok: /✓|connected/i.test(m[3]) && !/fail|✗|need/i.test(m[3]), status: m[3].replace(/[✓✗⚠!]/g, '').trim().slice(0, 60) });
+      const pend = /pending approval/i.test(m[3]); // v3.15 rev B: `claude mcp list` says "Pending approval" for this project's own servers (toshicrm, playwright), but bot runs (claude -p) load them fine → not red
+      rows.push({ id, name: m[1].trim(), ok: pend || (/✓|connected/i.test(m[3]) && !/fail|✗|need/i.test(m[3])), status: pend ? 'app ka apna connector (runs mein chalta hai)' : m[3].replace(/[✓✗⚠!⏸]/g, '').trim().slice(0, 60) });
     }
     if (rows.length) { const s = getSettings(); const known = new Set(s.knownConnectors || []); rows.forEach(r => known.add(r.id)); s.knownConnectors = [...known].sort(); writeJSON(SETTINGS_FILE, s); }
     resolve({ rows, error: rows.length ? '' : (String(er || (e && e.message) || 'No connectors found').trim().split('\n')[0].slice(0, 200)) });

@@ -75,10 +75,10 @@ const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'toshi-bin-')); fs.copyFileSyn
 const PORT = 3990 + Math.floor(Math.random() * 9);
 // v3.12 rev A: fake WhatsApp Web (moves every frame like the real one: clicks on elements would time out) + contact book
 const WAP = 4200 + Math.floor(Math.random() * 50), WACDP = 9600 + Math.floor(Math.random() * 50);
-const FAKE_WA = `<!doctype html><body><div id=side><div contenteditable=true id=srch aria-label="Search"></div></div><div id=main><header><span dir=auto id=hd></span></header><div id=msgs></div><footer><div contenteditable=true id=c></div></footer></div>
+const FAKE_WA = `<!doctype html><body><div id=side><div contenteditable=true id=srch aria-label="Search"></div></div><div id=main><header><span dir=auto id=hd></span></header><div id=msgs><div class=message-out><span>old 1</span></div><div class=message-out><span>old 2</span></div><div class=message-out><span>old 3</span></div></div><footer><div contenteditable=true id=c></div></footer></div>
 <script>const u=new URL(location.href),ph=u.searchParams.get('phone'),main=document.getElementById('main');hd.textContent=ph==='919876543210'?'Mummy':'';const t=u.searchParams.get('text');if(t)c.textContent=t;
 if(!ph)main.remove();srch.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();document.body.append(main);hd.textContent=srch.textContent;}});
-c.addEventListener('keydown',e=>{if(e.key==='Enter'&&c.textContent){e.preventDefault();const d=document.createElement('div');d.className='message-out';d.innerHTML='<span>'+c.textContent+'</span><span data-icon="msg-check"></span>';msgs.append(d);c.textContent='';}});
+c.addEventListener('keydown',e=>{if(e.key==='Enter'&&c.textContent){e.preventDefault();const d=document.createElement('div');d.className='message-out';d.innerHTML='<span>'+c.textContent+'</span><span data-icon="msg-check"></span>';msgs.append(d);msgs.firstElementChild.remove();c.textContent='';}});
 setInterval(()=>{document.body.style.paddingLeft=(Date.now()%2)+'px'},16)</script>`;
 const waSrv = require('http').createServer((q, r) => { r.writeHead(200, { 'Content-Type': 'text/html' }); r.end(FAKE_WA); }).listen(WAP);
 // v3.13 rev A: Kapil's WhatsApp Bot had the id diwali-bot: the app renames it to whatsapp-bot on start (folders, chat, schedules, settings)
@@ -585,7 +585,8 @@ const fails = []; const check = (ok, what) => { console.log((ok ? '  ✓ ' : '  
     { // v3.12 rev A: 📬 WhatsApp Pakka — bot run -> wa.js -> queue -> wa-send (no clicking) -> sent; group by search + header check; guards
       const waCh = spawn(chromium.executablePath(), ['--headless=new', '--no-sandbox', '--remote-debugging-port=' + WACDP, '--user-data-dir=' + path.join(tmp, '.wa-chrome'), 'about:blank']); await new Promise(r => setTimeout(r, 2500)); // started like browser-mcp.sh on the Mac
       await api('/api/schedules', { agent: 'mr-c', times: '03:12', days: [], task: 'watest' });
-      await api('/api/schedules', { action: 'run', id: await schedIdOf('watest') }); await p.waitForTimeout(25000);
+      await api('/api/schedules', { action: 'run', id: await schedIdOf('watest') }); // v3.15 rev B: wait until the run answered (an auto-retry of an earlier test can run first)
+      for (let i = 0; i < 35; i++) { await p.waitForTimeout(2000); const cc = await p.evaluate(() => fetch('/api/chat?agent=mr-c').then(r => r.json())); if (/✅ Sent to Family|contacts\.json mein nahi/.test(((cc.messages.filter(m => m.who === 'bot').pop() || {}).text) || '')) { await p.waitForTimeout(1500); break; } }
       const wc = await p.evaluate(() => fetch('/api/chat?agent=mr-c').then(r => r.json())); const wt = (wc.messages.filter(m => m.who === 'bot').pop() || {}).text || '';
       if (!/✅ Sent to Family/.test(wt)) console.log('WA DEBUG:', wt.slice(0, 900));
       check(/✅ Sent to Mummy/.test(wt) && /✅ Sent to Family/.test(wt), 'WhatsApp Pakka: bot → wa.js → queue → sent (number link + group search), no clicks (v3.12)');
@@ -595,6 +596,8 @@ const fails = []; const check = (ok, what) => { console.log((ok ? '  ✓ ' : '  
       const nk = execSync('node scripts/wa.js send Mummy "hi" || true', { cwd: tmp, env: { ...process.env, TOSHI_PORT: String(PORT), TOSHI_WA_KEY: '' } }).toString();
       check(/Sirf Kapil ke bot runs/.test(nk), 'WhatsApp Pakka: no run key (guest / outside) = refused');
       const ws = await p.evaluate(() => fetch('/api/wa/status').then(r => r.json()));
+      { const ml = await p.evaluate(() => fetch('/api/claudeauth', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'mcpList' }) }).then(r => r.json())); const tc = (ml.rows || []).find(r => r.name === 'toshicrm');
+        check(tc && tc.ok === true && /apna connector/.test(tc.status), 'Pre-flight: app\'s own toshicrm connector "Pending approval" in mcp list is NOT red (bot runs load it) (v3.15 rev B)'); }
       { const q = JSON.parse(fs.readFileSync(path.join(tmp, 'icloud', 'wa-queue.json'), 'utf8')), y = q.find(z => z.id === 'wastuck1');
         check(y && y.status === 'failed' && y.unsure && /pakka nahi/.test(y.err) && !q.some(z => z.status === 'sending'), 'WhatsApp: message stuck in "sending" after restart = failed (pakka nahi) + push, never resent twice (v3.14 rev B)'); }
       check(ws.ready && ws.lastSent && ws.lastSent.name === 'Family' && ws.queue === 0, 'WhatsApp Pakka: status chip data (ready, last sent, queue 0)');

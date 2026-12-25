@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Toshi Bot wa-send v1.1 (22-12-2026, clear 'Chrome band' error) — was v1.0 (20-12-2026) — fixed program (no AI) that sends ONE WhatsApp message through
+// Toshi Bot wa-send v1.2 (25-12-2026: verify by the LAST outgoing message, not by a count — long chats keep a fixed number of messages on screen, so the count did not grow and good sends showed 'dikha nahi'; unsure = never retried) — was v1.1 (22-12-2026), v1.0 (20-12-2026) — fixed program (no AI) that sends ONE WhatsApp message through
 // WhatsApp Web in the WhatsApp Bot's own hidden Chrome (Kapil's personal number). Called only by the app's WA queue.
 // Why: clicks by the browser tool time out on WhatsApp Web ("element not stable"). This program never needs a
 // stable element: it opens the chat with WhatsApp's own link (send?phone=), uses real key presses, and checks the result.
@@ -33,9 +33,10 @@ const STATE = `(() => { const q = s => document.querySelector(s), t = (document.
   return 'loading'; })()`;
 const COMPOSE = `document.querySelector('#main footer [contenteditable="true"]') || [...document.querySelectorAll('#main [contenteditable="true"]')].pop()`;
 const HEADER = `(() => { const h = document.querySelector('#main header'); if (!h) return ''; const s = h.querySelector('span[title], span[dir="auto"]'); return ((s && (s.getAttribute('title') || s.innerText)) || h.innerText || '').split('\\n')[0].trim(); })()`;
-const OUTS = `(() => { const l = [...document.querySelectorAll('#main .message-out, #main [data-id^="true_"]')]; const x = l[l.length - 1];
+const OUTS = `(() => { const l = [...document.querySelectorAll('#main .message-out, #main [class*="message-out"], #main [data-id^="true_"]')].filter((e, i, a) => !a.some(o => o !== e && o.contains(e)));
+  const fresh = l.filter(e => !e.hasAttribute('data-toshi-old')).map(e => e.innerText.replace(/\\s+/g, ' ').trim().slice(-400)); const x = l[l.length - 1];
   const ic = x ? [...x.querySelectorAll('[data-icon]')].map(e => e.getAttribute('data-icon')).join(',') : '';
-  return { n: l.length, text: x ? x.innerText.replace(/\\s+/g, ' ').trim().slice(-400) : '', icons: ic }; })()`;
+  return { n: l.length, fresh, id: x ? (x.getAttribute('data-id') || (x.closest('[data-id]') || x.querySelector('[data-id]') || { getAttribute: () => '' }).getAttribute('data-id') || '') : '', text: x ? x.innerText.replace(/\\s+/g, ' ').trim().slice(-400) : '', icons: ic }; })()`;
 const center = sel => `(() => { const e = ${sel}; if (!e) return null; e.scrollIntoView({ block: 'center' }); const r = e.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`;
 
 async function waitState(c, want, ms) { const end = Date.now() + ms; let s = ''; while (Date.now() < end) { s = await c.eval(STATE).catch(() => 'loading'); if (want.includes(s) || s === 'qr' || s === 'invalid' || s === 'other-window') return s; await sleep(1000); } return s || 'loading'; }
@@ -92,6 +93,7 @@ async function render() { // HTML file -> PNG photo (heatmap etc.), in a separat
     if (s !== 'chat') { await shot(c, job.shot); return out({ ok: false, step: 'open', err: 'chat nahi khula (' + s + ')' }); }
     await sleep(1500); const header = await c.eval(HEADER);
     if (job.group && norm(header).toLowerCase() !== norm(job.group).toLowerCase()) { await shot(c, job.shot); return out({ ok: false, step: 'header', header, err: 'galat chat khula ("' + header + '"), kuch nahi bheja', noRetry: true }); }
+    await c.eval(`[...document.querySelectorAll('#main .message-out, #main [class*="message-out"], #main [data-id^="true_"]')].forEach(e => e.setAttribute('data-toshi-old', '1'))`); // v1.2: mark what is already there
     const before = await c.eval(OUTS);
     // 2) attachment (photo / PDF) with caption, or plain text
     if (job.file) {
@@ -112,9 +114,10 @@ async function render() { // HTML file -> PNG photo (heatmap etc.), in a separat
     }
     // 3) check: a new outgoing message with our text, and its tick
     let after = before; const end = Date.now() + (job.file ? 90000 : 30000);
-    while (Date.now() < end) { await sleep(1500); after = await c.eval(OUTS); if (after.n > before.n && !/msg-time/.test(after.icons)) break; }
+    const want = norm(txt).slice(0, 40), isNew = a => (a.fresh || []).some(t => !want || norm(t).includes(want)) || (a.id && before.id && a.id !== before.id);
+    while (Date.now() < end) { await sleep(1500); after = await c.eval(OUTS); if (isNew(after) && !/msg-time/.test(after.icons)) break; }
     await shot(c, job.shot);
-    if (after.n <= before.n) { const left = norm(await c.eval(`(${COMPOSE} || {}).innerText || ''`)); return out({ ok: false, step: 'verify', header, err: left ? 'message box mein text pada hai, Enter nahi chala' : 'bheja hua message dikha nahi' }); }
+    if (!isNew(after)) { const left = norm(await c.eval(`(${COMPOSE} || {}).innerText || ''`)); return out(left ? { ok: false, step: 'verify', header, err: 'message box mein text pada hai, Enter nahi chala' } : { ok: false, step: 'verify', header, unsure: true, noRetry: true, err: 'bheja hua message dikha nahi: shayad gaya ho, isliye dobara nahi bheja (proof photo / chat dekhein)' }); }
     const tick = /dblcheck-ack|read/.test(after.icons) ? 'read' : /dblcheck/.test(after.icons) ? 'delivered' : /msg-check/.test(after.icons) ? 'sent' : /msg-time/.test(after.icons) ? 'pending' : 'sent?';
     return out({ ok: true, step: 'sent', header, tick });
   } catch (e) { out({ ok: false, step: 'error', err: String(e.message || e).slice(0, 200) }); } finally { c.close(); }
