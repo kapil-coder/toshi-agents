@@ -225,6 +225,12 @@ const fails = []; const check = (ok, what) => { console.log((ok ? '  ✓ ' : '  
     await p.evaluate(() => fetch('/api/settings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'guestAdd', name: 'Ritvik', login: 'ritvik@test.in', bots: ['linkedin-desk'], until: '2099-12-31' }) }));
     const gA = await p.evaluate(h => fetch('/api/agents', { headers: h }).then(r => r.json()), H('ritvik@test.in'));
     check(gA.length === 1 && gA[0].id === 'linkedin-desk', 'Guest sees only their bot');
+    { // v3.15 rev C: one guest, more login emails
+      const st0 = await p.evaluate(() => fetch('/api/settings').then(r => r.json())), gid0 = (st0.guests || []).find(g => g.name === 'Ritvik').id;
+      const sl = await p.evaluate(id => fetch('/api/settings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'guestLogins', id, logins: 'Ritvik@Client.co, bad' }) }).then(r => r.status), gid0);
+      await p.evaluate(id => fetch('/api/settings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'guestLogins', id, logins: 'Ritvik@Client.co' }) }), gid0);
+      const g2a = await p.evaluate(h => fetch('/api/agents', { headers: h }).then(r => r.json()), H('ritvik@client.co')), who2 = await p.evaluate(h => fetch('/api/whoami', { headers: h }).then(r => r.json()), H('ritvik@client.co'));
+      check(sl === 400 && g2a.length === 1 && g2a[0].id === 'linkedin-desk' && who2.role === 'guest' && who2.name === 'Ritvik', '✉️ Guest with 2 emails: second email = same guest, same bot only; bad email refused (v3.15 rev C)'); }
     const gS = await p.evaluate(h => fetch('/api/settings', { headers: h }).then(r => r.status), H('ritvik@test.in'));
     const gC = await p.evaluate(h => fetch('/api/chat?agent=mr-c', { headers: h }).then(r => r.status), H('ritvik@test.in'));
     const gX = await p.evaluate(h => fetch('/api/agents', { headers: h }).then(r => r.status), H('stranger@test.in'));
@@ -312,8 +318,15 @@ const fails = []; const check = (ok, what) => { console.log((ok ? '  ✓ ' : '  
         const r1 = hk(W, { spreadsheetId: SID, range: 'Responses!F2:F37' }, true), r2 = hk(W, { spreadsheetId: SID, range: 'A1' }, false), r3 = hk(W, { spreadsheetId: '1zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz', range: 'A1' }, true),
           r4 = hk('mcp__claude_ai_Google_Sheets__update_spreadsheet', { spreadsheetId: SID }, true), r5 = hk('mcp__claude_ai_Google_Drive__trash_file', { fileId: SID }, true), r6 = hk('mcp__claude_ai_Google_Sheets__append_values', { spreadsheetId: SID, range: 'A:A' }, true);
         const wl = fs.readFileSync(lg, 'utf8').split('\n').filter(Boolean).map(l => JSON.parse(l)).filter(x => x.write);
-        check(sw.ok && g2.reads && g2.reads.write === true && [r1, r2, r3, r4, r5, r6].join(',') === 'ok,deny,deny,deny,deny,ok' && wl.length === 2 && /F2:F37/.test(wl[0].what),
-          '✏️ Guest Sheets write: ON = cells / rows only inside listed files; OFF, outside file, tab delete, Drive trash = blocked; every write logged (v3.15 rev A)'); }
+        check(sw.ok && g2.reads && g2.reads.write === 'sheets' && [r1, r2, r3, r4, r5, r6].join(',') === 'ok,deny,deny,deny,deny,ok' && wl.length === 2 && /F2:F37/.test(wl[0].what),
+          '✏️ Guest Sheets write: ON = cells / rows only inside listed files; OFF, outside file, tab delete, Drive trash = blocked; every write logged (v3.15 rev A)');
+        // v3.15 rev C: whole-folder edit (add / edit / move; delete = move to _superseded; trash / share = blocked)
+        const hk2 = (tool, inp) => { const o = execSync('node ' + JSON.stringify(HK), { input: JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: tool, tool_input: inp }), env: { ...process.env, TOSHI_GUEST: '1', TOSHI_GUEST_NAME: 'Ritvik', TOSHI_GUEST_TOOLS: 'drive sheets docs', TOSHI_GUEST_ROOTS: SID, TOSHI_GUEST_SEEN: path.join(tmp, 'gw-seen.json'), TOSHI_GUEST_LOG: lg, TOSHI_GUEST_WRITE: 'edit' } }).toString(); return /"deny"/.test(o) ? (/_superseded/.test(o) ? 'move' : 'deny') : 'ok'; };
+        const D = 'mcp__claude_ai_Google_Drive__', OUT = '1zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz';
+        const e = [hk2(D + 'create_file', { title: 'x', parentId: SID }), hk2(D + 'create_file', { title: 'x' }), hk2(D + 'create_file', { title: 'x', parentId: OUT }), hk2(D + 'update_file', { fileId: SID, title: 'new' }), hk2(D + 'update_file', { fileId: SID, parentId: OUT }),
+          hk2(D + 'update_file', { fileId: SID, writersCanShare: true }), hk2(D + 'trash_file', { fileId: SID }), hk2(D + 'share_file', { fileId: SID }), hk2('mcp__claude_ai_Google_Docs__update_doc', { documentId: SID, requests: [] }), hk2('mcp__claude_ai_Google_Sheets__update_spreadsheet', { spreadsheetId: SID, requests: [] })].join(',');
+        const ex = execSync('node ' + JSON.stringify(HK), { input: JSON.stringify({ hook_event_name: 'PostToolUse', tool_name: D + 'create_file', tool_input: { title: 'x', parentId: SID }, tool_response: { id: '1newfileAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' } }), env: { ...process.env, TOSHI_GUEST: '1', TOSHI_GUEST_TOOLS: 'drive', TOSHI_GUEST_ROOTS: SID, TOSHI_GUEST_SEEN: path.join(tmp, 'gw-seen.json'), TOSHI_GUEST_WRITE: 'edit' } }) && hk2('mcp__claude_ai_Google_Docs__update_doc', { documentId: '1newfileAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA', requests: [] });
+        check(e === 'ok,deny,deny,ok,deny,deny,move,deny,ok,ok' && ex === 'ok', '🗂 Guest folder edit: add / edit / move inside the folder; outside, no folder, share, permissions = blocked; delete → move to _superseded; new files editable (v3.15 rev C)'); }
       await p.evaluate(id => fetch('/api/settings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'guestReads', id, tools: [], links: '' }) }), gid); }
     // v2.9 rev E: the guest sees live progress of a task Kapil started
     p.evaluate(() => fetch('/api/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ agent: 'linkedin-desk', message: 'slowprogress' }) }).then(r => r.text()));

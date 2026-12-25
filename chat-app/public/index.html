@@ -13,7 +13,7 @@
 <meta name="theme-color" content="#16202f">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&family=Manrope:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap">
 <style>
-/* Toshi Bot Chat App v3.15 rev B (25-12-2026). Same look as the approved mock. */
+/* Toshi Bot Chat App v3.15 rev C (25-12-2026). Same look as the approved mock. */
 :root{
   --bg:#eef1f6; --surface:#ffffff; --surface-2:#f4f6fa; --line:#d9deea;
   --fg:#16202f; --muted:#5d6a80; --accent:#e58a1f; --accent-ink:#ffffff;
@@ -1941,22 +1941,24 @@ async function loadSettings() {
     const gl = $('guestList'); gl.replaceChildren(); if (!(s.guests || []).length) gl.append(el('div', 'note', 'No guests.'));
     for (const g of s.guests || []) {
       const it = el('div', 'item'), top = el('div', 'top'); const until = g.until ? g.until.split('-').reverse().join('-') : 'no end';
-      top.append(el('b', null, g.name), el('span', 'meta', g.login + ' · until ' + until + ' · ' + g.bots.map(id => (agents.find(a => a.id === id) || { name: id }).name).join(', ') + (g.paused ? ' · PAUSED' : '') + ' · 🔔 ' + ((s.gPush || {})[g.name] || 0) + ' phone'));
+      top.append(el('b', null, g.name), el('span', 'meta', [g.login, ...(g.logins || [])].join(', ') + ' · until ' + until + ' · ' + g.bots.map(id => (agents.find(a => a.id === id) || { name: id }).name).join(', ') + (g.paused ? ' · PAUSED' : '') + ' · 🔔 ' + ((s.gPush || {})[g.name] || 0) + ' phone'));
       const pz = el('button', 'btn', g.paused ? 'Resume' : 'Pause'); pz.type = 'button'; pz.onclick = () => post('/api/settings', { action: 'guestPause', id: g.id }).then(loadSettings);
       const rm = el('button', 'btn', 'Remove'); rm.type = 'button'; rm.onclick = () => { if (confirm('Remove guest ' + g.name + '?')) post('/api/settings', { action: 'guestRemove', id: g.id }).then(loadSettings); };
       const ap = el('button', 'btn', g.canApprove ? '✅ Can approve docs: ON' : 'Can approve docs: OFF'); ap.type = 'button'; ap.title = 'ON: their Haan counts for document changes in their bots (you get a note to check / undo)';
       ap.onclick = () => post('/api/settings', { action: 'guestApprove', id: g.id }).then(loadSettings);
       const rd = g.reads || { tools: [], ids: [] }; // v3.10 rev T: read-only Google connectors, locked to listed folders
-      const rb = el('button', 'btn', rd.tools.length ? (rd.write ? '✏️ Read + Sheets write: ' : '📖 Read: ') + rd.tools.join(', ') + ' · ' + rd.ids.length + ' folder/file' : '📖 Read access: OFF'); rb.type = 'button'; rb.title = 'Let their bot READ Google Drive / Sheets / Docs / Slides, only inside the folders / files you list';
+      const rb = el('button', 'btn', rd.tools.length ? (rd.write === 'edit' ? '🗂 Folder edit: ' : rd.write ? '✏️ Read + Sheets write: ' : '📖 Read: ') + rd.tools.join(', ') + ' · ' + rd.ids.length + ' folder/file' : '📖 Read access: OFF'); rb.type = 'button'; rb.title = 'Let their bot READ Google Drive / Sheets / Docs / Slides, only inside the folders / files you list';
       const rp = el('div', 'gread'); rp.hidden = true;
       const ck = ['drive', 'sheets', 'docs', 'slides'].map(t => { const l = el('label'); const c = el('input'); c.type = 'checkbox'; c.value = t; c.checked = rd.tools.includes(t); l.append(c, document.createTextNode(' Google ' + t[0].toUpperCase() + t.slice(1) + ' ')); return l; });
-      const wl = el('label'); const wc = el('input'); wc.type = 'checkbox'; wc.checked = !!rd.write; wl.append(wc, document.createTextNode(' ✏️ Sheets mein likh bhi sakta hai (sirf in folders ki Sheets: cells / rows; delete, share kabhi nahi)')); // v3.15 rev A
+      const wl = el('label'); const wc = el('select'); [['', '📖 Sirf padhna'], ['sheets', '✏️ Sheets mein likhna (cells / rows)'], ['edit', '🗂 Poora folder: add / edit / delete (delete = _superseded mein, undo ho sakta hai)']].forEach(([v, t]) => { const o = el('option', null, t); o.value = v; wc.append(o); }); wc.value = rd.write === true ? 'sheets' : (rd.write || ''); wl.append(document.createTextNode('Guest bot se: '), wc); // v3.15 rev C
       const ta = el('textarea'); ta.rows = 3; ta.placeholder = 'Drive folder / file links, one per line (e.g. the CENELAC folder + the tracker sheet)'; ta.value = rd.ids.map(x => 'https://drive.google.com/drive/folders/' + x).join('\n'); ta.style.width = '100%';
       const sv = el('button', 'btn pri', 'Save read access'); sv.type = 'button'; const rm2 = el('span', 'msg');
-      sv.onclick = () => post('/api/settings', { action: 'guestReads', id: g.id, tools: ck.map(l => l.firstChild).filter(c => c.checked).map(c => c.value), links: ta.value, write: wc.checked }).then(() => loadSettings()).catch(e => { rm2.textContent = e.message; });
+      sv.onclick = () => post('/api/settings', { action: 'guestReads', id: g.id, tools: ck.map(l => l.firstChild).filter(c => c.checked).map(c => c.value), links: ta.value, write: wc.value }).then(() => loadSettings()).catch(e => { rm2.textContent = e.message; });
       rp.append(el('div', 'opts'), ta, el('div', 'note', 'Only reading. Writes, shares, deletes stay blocked. Files outside these folders are blocked. Gmail / CRM / Zoho / Supabase never.'), wl, sv, rm2); rp.firstChild.append(...ck);
       rb.onclick = () => { rp.hidden = !rp.hidden; };
-      top.append(ap, rb, pz, rm); it.append(top, rp); gl.append(it);
+      const em = el('button', 'btn', '✉️ Emails (' + (1 + (g.logins || []).length) + ')'); em.type = 'button'; em.title = 'Same guest, more Tailscale login emails'; // v3.15 rev C
+      em.onclick = () => { const v = prompt('' + g.name + ' ke aur login emails (comma se alag). Main email: ' + g.login, (g.logins || []).join(', ')); if (v === null) return; post('/api/settings', { action: 'guestLogins', id: g.id, logins: v }).then(loadSettings).catch(e => alert(e.message)); };
+      top.append(ap, rb, em, pz, rm); it.append(top, rp); gl.append(it);
     }
   }
   { const b = s.briefView || {}; $('brOn').checked = b.on !== false; $('brTime').value = b.time || '09:00'; $('brSmart').checked = b.smart !== false; $('brGuests').checked = b.guests !== false; // v3.10 rev Z
