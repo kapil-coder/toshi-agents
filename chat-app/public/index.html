@@ -13,7 +13,7 @@
 <meta name="theme-color" content="#16202f">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&family=Manrope:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap">
 <style>
-/* Toshi Bot Chat App v3.15 rev C (25-12-2026). Same look as the approved mock. */
+/* Toshi Bot Chat App v3.15 rev D (27-12-2026). Same look as the approved mock. */
 :root{
   --bg:#eef1f6; --surface:#ffffff; --surface-2:#f4f6fa; --line:#d9deea;
   --fg:#16202f; --muted:#5d6a80; --accent:#e58a1f; --accent-ink:#ffffff;
@@ -670,7 +670,7 @@ label:has(> input[type=checkbox]:checked){color:var(--fg)}
       <textarea id="uptSites" rows="3" style="width:100%;margin-top:6px"></textarea>
       <div class="btns"><button class="btn pri" id="uptSave" type="button">Save</button><span class="msg" id="uptMsg"></span></div>
       <h4 style="margin:10px 0 0">🧠 Memory</h4>
-      <div class="note">Bots remember for long term. Say "yaad rakho …" / "remember …" (add "sab bots" / "all bots" for shared). 🟠 at 80%, 🔴 full at 12 KB: then clean up here. Daily backup in iCloud (30 days).</div>
+      <div class="note">Bots remember for long term. Say "yaad rakho …" / "remember …" (add "sab bots" / "all bots" for shared). 🟠 at 80%, 🔴 full at 96 KB (per bot, changeable): then clean up here. Daily backup in iCloud (30 days).</div>
       <div id="memList"><div class="note">Loading…</div></div>
       <h4 style="margin:10px 0 0">📂 Groups</h4>
       <div class="list" id="groupList"></div>
@@ -2099,7 +2099,7 @@ async function loadMemory() {
     const r = el('div', 'memrow'); r.dataset.mem = m.id; const top = el('div', 'top');
     const ed = el('button', 'btn', 'View / Edit'); ed.type = 'button';
     const lim = el('select'); lim.title = 'Memory size for this bot (bigger = remembers more, uses a little more limit per message)'; lim.style.cssText = 'border:1px solid var(--line);border-radius:8px;padding:4px 6px;background:var(--surface);color:inherit;font-size:12px';
-    for (const kb of [12, 24, 48]) lim.add(new Option(kb + ' KB', kb)); lim.value = String(Math.round(m.limit / 1024));
+    for (const kb of [12, 24, 48, 96]) lim.add(new Option(kb + ' KB', kb)); lim.value = String(Math.round(m.limit / 1024));
     lim.onchange = () => post('/api/settings', { action: 'memLimit', id: m.id, kb: Number(lim.value) }).then(() => loadMemory()).catch(e => { alertBox(e.message); });
     const tr = el('span'); tr.style.cssText = 'display:flex;gap:6px;align-items:center'; tr.append(lim, ed);
     if (m.id !== 'shared' && !m.id.startsWith('grp-')) { // v3.2 📌 rules editor

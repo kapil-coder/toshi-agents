@@ -9,7 +9,7 @@ const path = require('path');
 const os = require('os');
 const { spawn, execFile } = require('child_process');
 
-const VERSION = 'v3.15 rev C';
+const VERSION = 'v3.15 rev D';
 const PORT = Number(process.env.PORT || 3737);
 const HOST = process.env.HOST || '127.0.0.1'; // local only; use Tailscale later for MacBook/iPhone
 const PROJECT = path.resolve(__dirname, '..');
@@ -409,7 +409,8 @@ function orderedAgents(list) {
 
 // ---------- v2.0 permanent memory (iCloud/ToshiAgents/memory/<bot>.md + shared.md) ----------
 const memDir = () => path.join(STORE_DIR(), 'memory'), MEM_LIMIT = 12 * 1024;
-const memLimit = id => Math.min(48, Math.max(12, Number((getSettings().memLimits || {})[id]) || 12)) * 1024; // v3.1 rev C: per-bot limit 12 / 24 / 48 KB // function: STORE is defined further down
+const MEM_KB = [12, 24, 48, 96]; // v3.15 rev D (Kapil 27-12-2026): 96 KB for all bots (default), still settable per bot
+const memLimit = id => Math.min(96, Math.max(12, Number((getSettings().memLimits || {})[id]) || 96)) * 1024; // v3.1 rev C: per-bot limit // function: STORE is defined further down
 const memFile = id => path.join(memDir(), (id === 'shared' ? 'shared' : String(id).replace(/[^a-z0-9-]/gi, '')) + '.md');
 const readMem = id => { try { return fs.readFileSync(memFile(id), 'utf8'); } catch { return ''; } };
 function backupMemoryDaily() {
@@ -1183,6 +1184,7 @@ function waUnstick(why) {
 setTimeout(() => { if (!waBusy) waUnstick('app restart'); }, 5e3); // on start: nothing can really be sending yet
 setInterval(() => { if (waBusy && waBusyAt && Date.now() - waBusyAt > 6 * 60e3) waUnstick('6 min se jawab nahi'); }, 60e3);
 setInterval(waTick, WA_TICK_MS);
+{ const st = getSettings(); if (!st.mem96) { st.memLimits = Object.fromEntries(Object.keys(st.memLimits || {}).map(k => [k, 96])); st.mem96 = true; writeJSON(SETTINGS_FILE, st); } } // v3.15 rev D: one time, all bots → 96 KB
 // v3.13 rev A (23-12-2026, Kapil "diwali bot ka naam har jagah se hata do"): one-time rename of bot id diwali-bot -> whatsapp-bot,
 // on the first start after Update app. Nothing is deleted: clashing old folders go to _superseded / *.old-<time>. Report: icloud/shared/work/whatsapp-bot-rename-report.md
 function renameBotId(OLD, NEW) {
@@ -2773,7 +2775,7 @@ const server = http.createServer(async (req, res) => {
         if (b.action === 'guestPause') { const g = (s.guests || []).find(g => g.id === b.id); if (g) g.paused = !g.paused; writeJSON(SETTINGS_FILE, s); return json(res, 200, { ok: true }); }
         if (b.action === 'memLimit') { // v3.1 rev C
           const id = String(b.id || ''); if (id !== 'shared' && !validAgent(id)) return json(res, 404, { error: 'Unknown agent' });
-          const kb = [12, 24, 48].includes(Number(b.kb)) ? Number(b.kb) : 12; s.memLimits = s.memLimits || {}; s.memLimits[id] = kb; writeJSON(SETTINGS_FILE, s); return json(res, 200, { ok: true });
+          const kb = MEM_KB.includes(Number(b.kb)) ? Number(b.kb) : 96; s.memLimits = s.memLimits || {}; s.memLimits[id] = kb; writeJSON(SETTINGS_FILE, s); return json(res, 200, { ok: true });
         }
         if (b.action === 'zohoDrafts') { s.zohoDrafts = !!b.on; writeJSON(SETTINGS_FILE, s); return json(res, 200, { ok: true }); }
         if (b.action === 'groupAdd' || b.action === 'groupRename') {
