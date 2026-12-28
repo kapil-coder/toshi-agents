@@ -746,6 +746,9 @@ const fails = []; const check = (ok, what) => { console.log((ok ? '  ✓ ' : '  
       check(fs.readFileSync(af, 'utf8').includes('OLD instructions'), 'Agent update: nothing changes before Kapil\'s Haan');
       await p.evaluate(() => loadChat()); await p.waitForTimeout(400);
       check(await p.evaluate(() => [...document.querySelectorAll('#msgs .scard button')].some(b => b.textContent === '✅ Haan, lagao')), "Agent update card shows '✅ Haan, lagao' and '📄 Draft dekho'");
+      { const bd = await p.evaluate(() => fetch('/api/badge').then(r => r.json())), ib = await p.evaluate(() => fetch('/api/inbox').then(r => r.json()));
+        const items = (ib.pending || []).length;
+        check(typeof bd.n === 'number' && bd.n >= 1 && bd.n >= items, '🔴 App icon number: counts waiting Haan cards + problems (v3.15 rev E)'); }
       let r = await postA({ agent: 'mr-c', id: u.id, action: 'apply' });
       const sup = path.join(tmp, 'icloud', 'en-50129', '_superseded'); const olds = fs.existsSync(sup) ? fs.readdirSync(sup) : [];
       check(r.s === 200 && fs.readFileSync(af, 'utf8') === NEW && olds.length === 1 && fs.readFileSync(path.join(sup, olds[0]), 'utf8').includes('OLD instructions'), 'Agent update: Haan = app writes the new agent file, old one kept in icloud/<bot>/_superseded');

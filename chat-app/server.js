@@ -9,7 +9,7 @@ const path = require('path');
 const os = require('os');
 const { spawn, execFile } = require('child_process');
 
-const VERSION = 'v3.15 rev D';
+const VERSION = 'v3.15 rev E';
 const PORT = Number(process.env.PORT || 3737);
 const HOST = process.env.HOST || '127.0.0.1'; // local only; use Tailscale later for MacBook/iPhone
 const PROJECT = path.resolve(__dirname, '..');
@@ -734,6 +734,16 @@ function inboxItems() {
   const t = s => { const m = /^(\d{2})\/(\d{2})\/(\d{4}) (\d{2}):(\d{2})/.exec(s || ''); return m ? m[3] + m[2] + m[1] + m[4] + m[5] : ''; };
   return out.sort((a, b) => t(b.at).localeCompare(t(a.at)));
 }
+// v3.15 rev E (Kapil 28-12-2026, option C): red number on the Toshi Bot home-screen icon = only what needs Kapil:
+// waiting Haan cards + 🔴 problems (unread failed run, WhatsApp not sent (24 h, not seen), health check red not seen). Normal replies / 🔕 not counted.
+function badgeCount() {
+  let n = 0; try { n = inboxItems().length; } catch {}
+  for (const id of allChatIds()) { const c = loadChat(id); if (!c || !c.unread) continue;
+    const lb = [...(c.messages || [])].reverse().find(m => m.who === 'bot' && !m.side); if (lb && !/^🔕/.test(lb.text || '') && /🔴|RUN-FAILED|Run failed/i.test(lb.text || '')) n++; }
+  try { n += waQ().filter(x => x.status === 'failed' && !x.seen && Date.now() - (x.ts || 0) < 864e5).length; } catch {}
+  try { const h = readJSON(path.join(STORE, 'health-last.json'), null); if (h && h.red && h.at > (getSettings().healthSeenAt || 0)) n++; } catch {}
+  return Math.min(99, n);
+}
 function inboxDone(dayK) {
   const out = [];
   for (const id of allChatIds()) { const c = loadChat(id), nm = agentName(id); if (!c) continue;
@@ -1070,7 +1080,7 @@ function webPush(title, body, agent, o = {}) {
   const subs = pushSubs().filter(x => o.guest ? x.guest === o.guest : !x.guest); if (!subs.length || getSettings().push === false) return Promise.resolve([]); // v3.10 rev W: a guest's phone gets only that guest's alerts
   if (agent && !o.guest && ((getSettings().pushOff || {})[agent])) return Promise.resolve([]);
   if (!pushKeys) pushKeys = PUSH.loadKeys(PUSH_KEYS);
-  const data = { title: String(title).slice(0, 80), body: String(body).replace(/\s+/g, ' ').trim().slice(0, 240), tag: agent || 'toshi', url: '/?agent=' + encodeURIComponent(agent || ''), urgent: !!o.urgent,
+  const data = { badge: o.guest ? undefined : badgeCount(), title: String(title).slice(0, 80), body: String(body).replace(/\s+/g, ' ').trim().slice(0, 240), tag: agent || 'toshi', url: '/?agent=' + encodeURIComponent(agent || ''), urgent: !!o.urgent,
     icon: agent ? '/api/avatar-or-icon?agent=' + encodeURIComponent(agent) : '/icon-180.png' };
   const subject = /^https:\/\//.test(getSettings().appUrl || '') ? getSettings().appUrl : 'https://toshi.bot';
   return Promise.all(subs.map(sb => PUSH.sendPush(pushKeys, sb, data, subject).then(code => ({ sb, code: String(code) })))).then(rs => {
@@ -2228,10 +2238,12 @@ const server = http.createServer(async (req, res) => {
         icloud: fs.existsSync(ICLOUD), chats: DATA.replace(os.homedir(), '~'), time: stamp(),
       });
     }
+    if (req.method === 'GET' && url.pathname === '/api/badge') return json(res, 200, { n: G ? 0 : badgeCount() }); // v3.15 rev E
     if (req.method === 'GET' && url.pathname === '/api/chat') {
       const id = url.searchParams.get('agent') || '';
       if (!validAgent(id)) return json(res, 404, { error: 'Unknown agent' });
       if (!G) viewing[id] = Date.now(); // v3.10: Kapil has this chat open
+      if (!G && id === waBotId()) { const q = waQ(); if (q.some(x => x.status === 'failed' && !x.seen)) { q.forEach(x => { if (x.status === 'failed') x.seen = true; }); waSaveQ(q); } } // v3.15 rev E: WhatsApp failures seen
       if (url.searchParams.get('act') === '1') seen(id, G ? G.name : 'Kapil'); const team = teamView(id, G ? G.name : 'Kapil'); // v3.10 rev M
       const c = loadChat(id); return json(res, 200, { messages: c.messages, pending: c.pending || [], allow: c.allow || [], busy: running.has(id), queue: c.queue || [], requests: c.requests || [], approvals: c.approvals || [], fails: c.fails || [], agentUpds: (c.agentUpds || []).map(({ hash, ...u }) => u), live: running.has(id) ? liveRuns.get(id) || null : null, team });
     }
@@ -2378,6 +2390,7 @@ const server = http.createServer(async (req, res) => {
       return json(res, r.code, r.error ? { error: r.error } : { ok: true, queue: r.queue });
     }
     if (url.pathname === '/api/preflight') { // v3.10 rev V (owner only: guests never reach this)
+      if (req.method === 'GET') { const st0 = getSettings(); if (!G) { st0.healthSeenAt = Date.now(); writeJSON(SETTINGS_FILE, st0); } } // v3.15 rev E: health card seen
       if (req.method === 'GET') return json(res, 200, { health: readJSON(HEALTH_FILE(), null), healthAuto: getSettings().healthAuto || { on: false, time: '07:30' }, healthBusy: !!healthBusy, on: pfOn(), last: readJSON(PF_FILE, {}), needs: Object.fromEntries(listAgents().map(a => [a.id, botNeeds(a.id)])), held: loadSchedules().filter(s => s.hold && Object.values(s.hold).some(h => h.date === nowIST().date)).map(s => ({ id: s.id, agent: s.agent, times: Object.keys(s.hold) })) });
       const b = await readBody(req);
       if (b.action === 'toggle') { const st = getSettings(); st.preflight = !!b.on; writeJSON(SETTINGS_FILE, st); return json(res, 200, { ok: true }); }

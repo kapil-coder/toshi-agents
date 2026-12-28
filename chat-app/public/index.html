@@ -13,7 +13,7 @@
 <meta name="theme-color" content="#16202f">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&family=Manrope:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap">
 <style>
-/* Toshi Bot Chat App v3.15 rev D (27-12-2026). Same look as the approved mock. */
+/* Toshi Bot Chat App v3.15 rev E (28-12-2026). Same look as the approved mock. */
 :root{
   --bg:#eef1f6; --surface:#ffffff; --surface-2:#f4f6fa; --line:#d9deea;
   --fg:#16202f; --muted:#5d6a80; --accent:#e58a1f; --accent-ink:#ffffff;
@@ -2256,6 +2256,9 @@ $('nTest').onclick = () => post('/api/settings', { action: 'notify', notify: tru
 $('fAdd').onclick = () => post('/api/settings', { action: 'addFolder', path: $('fPath').value.trim() }).then(() => { $('fPath').value = ''; $('fMsg').textContent = 'Added ✓'; loadSettings(); }).catch(e => { $('fMsg').textContent = e.message; });
 setTimeout(() => loadSched().catch(() => {}), 800); setInterval(() => { if (!document.hidden) loadSched().catch(() => {}); }, 60000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) poll(); });
+// v3.15 rev E: red number on the home-screen icon (only Haan cards + 🔴 problems)
+function syncBadge() { if (!('setAppBadge' in navigator)) return; fetch('/api/badge').then(r => r.json()).then(d => { d.n > 0 ? navigator.setAppBadge(d.n) : navigator.clearAppBadge(); }).catch(() => {}); }
+syncBadge(); setInterval(() => { if (!document.hidden) syncBadge(); }, 30000); document.addEventListener('visibilitychange', () => { if (!document.hidden) setTimeout(syncBadge, 1500); });
 loadAgents();
 
 // ---------- v3.10 rev Z: 🙏 Haan inbox (all bots, one place) + ☀️ brief / 🩺 health settings ----------
