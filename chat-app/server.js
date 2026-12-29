@@ -9,7 +9,7 @@ const path = require('path');
 const os = require('os');
 const { spawn, execFile } = require('child_process');
 
-const VERSION = 'v3.15 rev E';
+const VERSION = 'v3.16 rev A';
 const PORT = Number(process.env.PORT || 3737);
 const HOST = process.env.HOST || '127.0.0.1'; // local only; use Tailscale later for MacBook/iPhone
 const PROJECT = path.resolve(__dirname, '..');
@@ -31,6 +31,7 @@ const liveRuns = new Map(); // agent -> { texts, tool } of the run in progress (
 const SHARED_BROWSER = { has: agent => usesSharedBrowser(agent) };
 function usesSharedBrowser(agent) {
   const own = (readSettingsSafe().ownBrowser) || {};
+  if (((readSettingsSafe().guests) || []).some(g => g.team && !g.paused && (g.bots || []).includes(agent))) return false; // v3.16 rev A: 👔 team bot = the member's own browser (their Gmail / WhatsApp), never Kapil's
   if (agent in own) return !own[agent];
   return !/whatsapp/i.test(agent);
 }
@@ -95,6 +96,8 @@ async function guestGate(req, url, g) {
   if (M === 'GET' && (P === '/api/chat' || P === '/api/avatar' || P === '/api/files' || P === '/api/file' || P === '/api/teamchat')) return ok(url.searchParams.get('agent') || ''); // v3.10 rev M teamchat // files: folder checked again in the handler
   if (M === 'POST' && P === '/api/upload') return ok(url.searchParams.get('agent') || '');
   if (['/api/push/key', '/api/push/subscribe', '/api/push/unsubscribe', '/api/push/test'].includes(P)) { if (M === 'POST') req._body = await readBody(req); return true; } // v3.10 rev W: a guest turns on alerts for their own phone
+  if (g.team && M === 'GET' && P === '/api/screen') return ok(url.searchParams.get('agent') || '') && url.searchParams.get('mode') !== 'mac' && !usesSharedBrowser(url.searchParams.get('agent')); // v3.16 rev A: member logs in to THEIR bot browser
+  if (g.team && M === 'POST' && P === '/api/control') { req._body = await readBody(req); const a = String(req._body.agent || ''); return ok(a) && !req._body.mac && !usesSharedBrowser(a); }
   if (M === 'POST' && ['/api/chat', '/api/stop', '/api/queue', '/api/seen', '/api/feedback', '/api/teamchat', '/api/reviewnote'].includes(P)) { req._body = await readBody(req); return ok(String(req._body.agent || '')); }
   return false;
 }
@@ -237,10 +240,12 @@ function runClaude(agent, message, opts, onEvent) {
   // v1.3 connectors per bot: switched-off connectors are not loaded for this bot
   const gObj = opts.guest ? (getSettings().guests || []).find(g => g.name === opts.guest) : null, gApprove = !!(gObj && gObj.canApprove && (gObj.bots || []).includes(agent)); // v3.4
   const gReads = guestReads(gObj); // v3.10 rev T: read-only Google connectors, locked to Kapil's folders (hook guest-read.js)
-  const off = opts.guest ? [...new Set([...(getSettings().knownConnectors || []).filter(x => !(gReads && gReads.tools.includes(gSvc(x)))), 'mcp__playwright', 'mcp__toshicrm'])] : connectorsOff(agent); // v2.8: guest runs get no connectors (v3.10 rev T: except the read-only ones Kapil ticked)
+  const tg = teamOf(agent), isMember = !!(tg && opts.guest === tg.name); // v3.16 rev A
+  const off = tg && (!opts.guest || isMember) ? teamOff() : opts.guest ? [...new Set([...(getSettings().knownConnectors || []).filter(x => !(gReads && gReads.tools.includes(gSvc(x)))), 'mcp__playwright', 'mcp__toshicrm'])] : connectorsOff(agent); // v2.8: guest runs get no connectors (v3.10 rev T: except the read-only ones Kapil ticked)
   if (off.length) args.push('--disallowedTools', ...off);
-  const allow = (opts.guest ? (gApprove ? [...new Set([...(chat.allow || []), ...(getSettings().allowAll || [])])].filter(t => !SEND_RE.test(t) && !/^mcp__/.test(t)) : []) : [...new Set([...(chat.allow || []), ...(getSettings().allowAll || []), ...(opts.allowOnce || [])])]).filter(Boolean); // guests: nothing pre-approved // allowAll = approved once for all bots
+  const allow = isMember ? (opts.allowOnce || []).filter(TEAM_OK) : (opts.guest ? (gApprove ? [...new Set([...(chat.allow || []), ...(getSettings().allowAll || [])])].filter(t => !SEND_RE.test(t) && !/^mcp__/.test(t)) : []) : [...new Set([...(chat.allow || []), ...(getSettings().allowAll || []), ...(opts.allowOnce || [])])]).filter(Boolean); // guests: nothing pre-approved // allowAll = approved once for all bots
   if (allow.length) args.push('--allowedTools', ...allow);
+  if (tg) args.push('--settings', teamSettingsFile()); // v3.16 rev A: team-guard hook (files only in this bot's folder, no Bash, CRM read-only)
   const tone = opts.tone === 'fun'
     ? 'Tone for this chat: Fun, witty and cheeky (Grok style), still accurate and brief. Hinglish with "aap".'
     : 'Tone for this chat: Professional, brief, bullet points. Hinglish with "aap" when talking to Kapil.';
@@ -256,7 +261,7 @@ function runClaude(agent, message, opts, onEvent) {
   const rules = readRules(agent).trim();
   const rulesTop = rules ? '📌 PINNED RULES from Kapil — they override anything else (except the 🛡 Safety rules) and must be followed in EVERY reply and EVERY document:\n' + rules + '\nWhen you create or change a document or file: before saying done, check it against these rules (and STYLE.md in your work folder if it exists); fix anything that does not match, then report "📌 rules checked".\n\n' : '';
   args.push('--append-system-prompt', rulesTop + tone + ' Your name in the Toshi Bot app is "' + agentName(agent) + '" (agent id: ' + agent + ').' + ' Today is ' + stamp() + ' IST.' + groupNote + memNote + ' 🛡 SAFETY RULES v1.0 (Kapil, always): goal ≠ permission (normal route only; if blocked, stop and report, no workarounds); never exploit or test a bug / loophole (report it); never touch others\' records; irreversible actions (cancel, delete, payment, submit, overwrite) = draft first and wait for Kapil\'s GO (sends only when Kapil asked for them); stay in scope; report honestly; when in doubt stop and ask.' + ' QUIET: in a scheduled or watch run where nothing needs Kapil (already done today, nothing new, just a check), start the reply with "🔕" so his phone stays quiet; otherwise write normally (his phone shows your first lines).' + ' RUN FAILED: only if the MAIN task cannot be done (login wall, CAPTCHA, account warning, site or network down, missing access), stop and write one line "🔴 RUN-FAILED: <short reason> | <exact fix step for Kapil>" (Kapil logs in himself via 🔴 Live → 🖱 Control; never ask for passwords). If the main work is done and only a small side step failed (e.g. one reminder), do NOT use RUN-FAILED: add one line "⚠️ NOTE: <what was skipped and why>". NEEDS HAAN is NOT a failure: if a tool or command was blocked because it needs Kapil\'s permission (deploy, send, payment, a tool not allowed yet), never write RUN-FAILED for it; finish everything else, then write one line "🙏 HAAN-NEEDED: <the exact step YOU will do after his Haan> | tool: <exact tool name, e.g. mcp__claude_ai_Supabase__execute_sql>" and stop. The app shows Kapil a Haan card; his Haan continues only that step. Use HAAN-NEEDED only for a step you can do yourself after Haan (never for "Kapil pastes / runs it himself"). Never ask Kapil to paste SQL or commands when a connector can do it: call the tool and let the Haan card ask him. Google Calendar events / reminders are allowed for you without asking.' + ' AGENT FILES (v3.10 rev L): you cannot write .claude/agents/ yourself (Claude Code protects that folder, a Haan cannot open it). To change a bot\'s agent file, only when Kapil asks: write the COMPLETE new file (keep its --- name / description --- header) to icloud/' + botDirName(agent) + '/work/<bot-id>.agent-DRAFT.md, then add one line "🤖 AGENT-UPDATE: <bot-id> | <icloud/ path of the draft> | <short summary of what changes>". The app shows Kapil a Haan card and, on his Haan, the APP writes the file and keeps the old one in _superseded. Do not use HAAN-NEEDED or RUN-FAILED for this, and do not retry the write yourself.' + ' FILES: when you create or update a file Kapil should look at (HTML mock, PDF, Excel, Word, image), write its FULL path starting with icloud/ in your reply, never only the file name (e.g. icloud/' + botDirName(agent) + '/work/name.pdf). The app shows a Kholo button that opens it on his phone or laptop.' + (opts.guest ? '' : ' WHATSAPP (v3.12, Kapil 20-12-2026): send WhatsApp messages ONLY with: node scripts/wa.js send "<contact name or number>" "<text>" [--file <png/jpg/pdf/html path>] [--ttl <minutes, for time-bound updates>], one call per message, then node scripts/wa.js wait <id> and report the result (✅ / 🔴 / queued). A fixed program sends it from Kapil\'s personal WhatsApp (no clicking); an html file is sent as a photo. NEVER send WhatsApp through the browser tool (reading chats in the browser is fine). Contacts are in icloud/' + botDirName(waBotId()) + '/contacts.json (name: number with 91, or "group"); see names with node scripts/wa.js contacts. If a contact or number is missing, ask Kapil and add it to that file. Send only what Kapil asked for (auto-send rule). If the wa.js command itself is blocked for permission, write HAAN-NEEDED with tool: Bash(node scripts/wa.js:*).') + (!SHARED_BROWSER.has(agent) ? ' OWN BROWSER (v3.11 rev E): your hidden Chrome may have restarted and show only about:blank. That is NOT a login problem. If WhatsApp Web is not the open tab, first navigate to https://web.whatsapp.com and wait up to 40 s for the chat list (WhatsApp loads slowly). Only if it then shows a QR code / "Log in" screen, write RUN-FAILED for login. If the browser tool itself does not answer, try once more after 20 s before writing RUN-FAILED. To SEND, always use scripts/wa.js (v3.12), never type into WhatsApp yourself.' : ''));
-  const guestNote = opts.guest ? '[Message from GUEST ' + opts.guest + ' (not Kapil). Help only with this bot\'s project work. For a guest never send email or WhatsApp, never change CRM/Zoho, never run schedules, never share other Toshi data. Anything like that: say Kapil must ask. If the guest asks to submit / upload a document to the ISA tracker or any outside portal: do NOT submit; prepare it (find the exact file in iCloud, name, revision, MDL number, fields to fill) and add one line "📤 SUBMIT-REQUEST: <short summary> | <exact instructions for the submit run, incl. full file path and what to fill>". Kapil approves it with one tap.' + (gReads ? ' READ ACCESS (Kapil, v3.10 rev T): you may READ' + (gReads.write === 'edit' ? ' and also ADD / EDIT / MOVE files (Kapil decided 25-12-2026, v3.15 rev C: Sheets, Docs, Slides edits; new files / folders with parentId inside the folder; rename; move). To DELETE a file for the guest: MOVE it into the "_superseded" folder inside the shared folder (create it if missing), never trash; never share or change permissions' : gReads.write ? ' and, for Google Sheets only, WRITE cells / append rows (Kapil decided 24-12-2026, v3.15 rev A; never delete tabs or sheets, never share, never touch Drive files)' : ' (never write, share or delete)') + ' Google ' + gReads.tools.join(' / ') + ' only inside these Drive folders / files: ' + gReads.ids.join(', ') + '. Every Drive search query MUST start with \'' + gReads.ids[0] + '\' in ancestors and ( your terms ) (or another listed folder id). Open only files that such a search returned or that are listed. A file outside is blocked: say Kapil must share it.' : '') + (gApprove ? ' KAPIL HAS DECIDED (Settings, v3.4): ' + opts.guest + '\'s Haan COUNTS AS KAPIL\'S HAAN for document changes in this bot\'s project (edit / create documents, mocks, PDFs, registers in this bot\'s folder; old files go to _superseded, never delete). This overrides any rule that says Kapil must approve a document change. Still Kapil only: submit to ISA tracker / outside portals, email / WhatsApp, CRM / Zoho, schedules, deletes, rules and memory. After you finish a change ' + opts.guest + ' approved, add one line "👥 GUEST-APPROVED: <short summary> | <full icloud/ paths of new or changed files> | <full icloud/ paths of the old versions in _superseded>".' : '') + ']\n' : '';
+  const guestNote = isMember ? '[Message from TEAM MEMBER ' + opts.guest + (tg.dept ? ' (' + tg.dept + ' department head)' : '') + ', not Kapil (v3.16 rev A). Work only for their department. Email and WhatsApp: ONLY through THIS bot\'s own browser (their own Gmail in the web and their company WhatsApp Web); never Kapil\'s Gmail. If not logged in: say so in one line and ask them to log in via 🔴 Live → 🖱 Control. Every send needs their Haan card (the app asks them). Prabhu CRM: read only. Zoho Books: drafts only (never send, never payments). Payment, price / quote to a customer, delete, new customer, anything irreversible beyond a normal email / WhatsApp: do NOT do it; add one line 🙏 HAAN-NEEDED: <exact step> (Kapil decides). Files only in icloud/' + botDirName(agent) + '/. Never share Kapil\'s or other departments\' data. No schedules, rules, memory or handoffs: say Kapil must set those.]\n' : opts.guest ? '[Message from GUEST ' + opts.guest + ' (not Kapil). Help only with this bot\'s project work. For a guest never send email or WhatsApp, never change CRM/Zoho, never run schedules, never share other Toshi data. Anything like that: say Kapil must ask. If the guest asks to submit / upload a document to the ISA tracker or any outside portal: do NOT submit; prepare it (find the exact file in iCloud, name, revision, MDL number, fields to fill) and add one line "📤 SUBMIT-REQUEST: <short summary> | <exact instructions for the submit run, incl. full file path and what to fill>". Kapil approves it with one tap.' + (gReads ? ' READ ACCESS (Kapil, v3.10 rev T): you may READ' + (gReads.write === 'edit' ? ' and also ADD / EDIT / MOVE files (Kapil decided 25-12-2026, v3.15 rev C: Sheets, Docs, Slides edits; new files / folders with parentId inside the folder; rename; move). To DELETE a file for the guest: MOVE it into the "_superseded" folder inside the shared folder (create it if missing), never trash; never share or change permissions' : gReads.write ? ' and, for Google Sheets only, WRITE cells / append rows (Kapil decided 24-12-2026, v3.15 rev A; never delete tabs or sheets, never share, never touch Drive files)' : ' (never write, share or delete)') + ' Google ' + gReads.tools.join(' / ') + ' only inside these Drive folders / files: ' + gReads.ids.join(', ') + '. Every Drive search query MUST start with \'' + gReads.ids[0] + '\' in ancestors and ( your terms ) (or another listed folder id). Open only files that such a search returned or that are listed. A file outside is blocked: say Kapil must share it.' : '') + (gApprove ? ' KAPIL HAS DECIDED (Settings, v3.4): ' + opts.guest + '\'s Haan COUNTS AS KAPIL\'S HAAN for document changes in this bot\'s project (edit / create documents, mocks, PDFs, registers in this bot\'s folder; old files go to _superseded, never delete). This overrides any rule that says Kapil must approve a document change. Still Kapil only: submit to ISA tracker / outside portals, email / WhatsApp, CRM / Zoho, schedules, deletes, rules and memory. After you finish a change ' + opts.guest + ' approved, add one line "👥 GUEST-APPROVED: <short summary> | <full icloud/ paths of new or changed files> | <full icloud/ paths of the old versions in _superseded>".' : '') + ']\n' : '';
   const ownerNote = !opts.guest && teamPeople(agent).length ? '[Message from KAPIL himself (the owner, NOT a guest). Full Kapil permissions and connectors. Any earlier "[Message from GUEST …]" limits in this chat do NOT apply to this message.]\n' : ''; // v3.10 rev N: shared bot: the bot must never take Kapil for the guest
   const parNote = opts.review ? reviewNote(agent, opts.review) : opts.parallel && /^\[↩ Reply to your earlier message:/.test(message) ? '[↩ REPLY from Kapil to one of your earlier messages (quoted) while your main task in this chat runs in another copy. Do what he asks in this reply as a separate small task; do not edit, move or overwrite files the main task is changing.]\n' : opts.parallel ? '[⚡ PARALLEL question while your main task in this chat is still running in another copy. Answer it directly and briefly. Prefer reading; do not edit, move or overwrite files the main task may be changing; if a change is needed, say so and let Kapil decide.]\n' : '';
   args.push('--', freshNote + guestNote + ownerNote + parNote + message + (rules ? '\n\n[📌 Reminder, follow your pinned rules:\n' + rules + ']' : ''));
@@ -264,13 +269,13 @@ function runClaude(agent, message, opts, onEvent) {
   // Tools Kapil approved with Haan for this run: the guard hook allows exactly these
   // Own browser per agent (LinkedIn Desk and Mr. C keep the shared profile with the LinkedIn login)
   const env = { ...process.env, TOSHI_ALLOW: allow.join(' '), TOSHI_AGENT: agent, TOSHI_HOP: String(opts.hop || 0),
-    TOSHI_PORT: String(PORT), TOSHI_SHOW_BROWSER: getSettings().showBrowser ? '1' : '', TOSHI_STRICT_SEND: STRICT_SEND_RE.test(agent + ' ' + agentName(agent)) ? '1' : '',
-    TOSHI_AUTOSEND: autoSendOn(agent) && !opts.guest ? '1' : '', TOSHI_ZOHO_DRAFTS: getSettings().zohoDrafts !== false ? '1' : '',
+    TOSHI_PORT: String(PORT), TOSHI_SHOW_BROWSER: getSettings().showBrowser ? '1' : '', TOSHI_STRICT_SEND: tg || STRICT_SEND_RE.test(agent + ' ' + agentName(agent)) ? '1' : '', TOSHI_TEAM: tg ? '1' : '', TOSHI_TEAM_DIR: tg ? path.join(ICLOUD, botDirName(agent)) : '',
+    TOSHI_AUTOSEND: autoSendOn(agent) && !opts.guest && !tg ? '1' : '', TOSHI_ZOHO_DRAFTS: getSettings().zohoDrafts !== false ? '1' : '',
     // v1.9: bots cannot commit/push in the app repo (git hooks only for bot runs)
     GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'core.hooksPath', GIT_CONFIG_VALUE_0: path.join(PROJECT, 'chat-app', 'git-guard') };
   { const tk = opts.useToken ? readToken() : ''; if (tk) env.CLAUDE_CODE_OAUTH_TOKEN = tk; opts._usedToken = !!tk; } // v3.10 rev I: long token = BACKUP only (it does not load claude.ai connectors like Gmail / Supabase)
   env.TOSHI_ALLOW_ONCE = opts.guest ? '' : (opts.allowOnce || []).filter(Boolean).join(' '); // v3.10 rev I: Haan for THIS run (guard: Supabase writes need it every time)
-  if (opts.guest) { const gd = path.join(STORE, 'guest-reads'); try { fs.mkdirSync(gd, { recursive: true }); } catch (_) {} Object.assign(env, { TOSHI_GUEST: '1', TOSHI_GUEST_NAME: opts.guest, TOSHI_GUEST_TOOLS: gReads ? gReads.tools.join(' ') : '', TOSHI_GUEST_ROOTS: gReads ? gReads.ids.join(' ') : '', TOSHI_GUEST_SEEN: path.join(gd, (gObj && gObj.id || 'guest') + '.json'), TOSHI_GUEST_LOG: path.join(gd, 'log.jsonl'), TOSHI_GUEST_WRITE: gReads && gReads.write || '' }); } // v3.10 rev T
+  if (opts.guest && !isMember) { const gd = path.join(STORE, 'guest-reads'); try { fs.mkdirSync(gd, { recursive: true }); } catch (_) {} Object.assign(env, { TOSHI_GUEST: '1', TOSHI_GUEST_NAME: opts.guest, TOSHI_GUEST_TOOLS: gReads ? gReads.tools.join(' ') : '', TOSHI_GUEST_ROOTS: gReads ? gReads.ids.join(' ') : '', TOSHI_GUEST_SEEN: path.join(gd, (gObj && gObj.id || 'guest') + '.json'), TOSHI_GUEST_LOG: path.join(gd, 'log.jsonl'), TOSHI_GUEST_WRITE: gReads && gReads.write || '' }); } // v3.10 rev T
   env.TOSHI_NETLIFY_DEPLOY = !opts.guest && netlifyBots().includes(agent) ? '1' : ''; // v3.10 rev X (guard v0.9)
   env.TOSHI_NODE = process.execPath; // v3.10 rev S: elicit.js hook runs with the same node
   if (!SHARED_BROWSER.has(agent)) {
@@ -352,11 +357,13 @@ function runClaude(agent, message, opts, onEvent) {
       if (noAgent) { try { repairAgentFile(path.join(AGENTS_DIR, agent + '.md')); } catch {} }
       if (opts.kind && opts.kind !== 'chat') notify('Toshi Bot: ' + agentName(agent) + ' could not run', 'Open the app to see the reason.');
     }
-    if (denials.length) c.pending = denials; else if (opts._haanNeed && !opts.guest) c.pending = [{ tool: haanTool(opts._haanNeed), label: '🙏 ' + opts._haanNeed.slice(0, 240), input: '', once: true }]; else delete c.pending; // v3.10 rev H: a step that needs Kapil's Haan = Haan card, not a failed run
+    if (denials.length) c.pending = denials; else if (opts._haanNeed && (!opts.guest || isMember)) c.pending = [{ tool: haanTool(opts._haanNeed), label: '🙏 ' + opts._haanNeed.slice(0, 240), input: '', once: true }]; else delete c.pending;
+    if (tg && c.pending) c.pending = c.pending.map(d => ({ ...d, kapil: !(d.tool && TEAM_OK(d.tool) && !d.once) })); // v3.16 rev A: 🔒 = only Kapil may say Haan // v3.10 rev H: a step that needs Kapil's Haan = Haan card, not a failed run
     const pend = c.pending || [];
     saveChat(agent, c);
     if (finalText.length && !denials.length && !opts._authFail) pushReply(agent, finalText.join('\n'), opts); // v3.10
-    if (pend.length && Date.now() - (viewing[agent] || 0) > 20000) webPush(agentName(agent), 'Needs your Haan: ' + pend.map(d => d.label).join(', '), agent, { urgent: true });
+    if (pend.some(d => !tg || d.kapil) && Date.now() - (viewing[agent] || 0) > 20000) webPush(agentName(agent), 'Needs your Haan: ' + pend.filter(d => !tg || d.kapil).map(d => d.label).join(', '), agent, { urgent: true });
+    if (tg && pend.some(d => !d.kapil)) webPush(agentName(agent), 'Aapka Haan chahiye: ' + pend.filter(d => !d.kapil).map(d => d.label).join(', '), agent, { guest: tg.name, urgent: true }); // v3.16 rev A: the member's own send
     if (pend.length) onEvent({ t: 'approve', v: pend });
     if (!finalText.length && code !== 0) onEvent({ t: 'error', v: (errText || 'Claude Code stopped (code ' + code + ').').slice(-600) });
     onEvent({ t: 'done' });
@@ -726,7 +733,8 @@ function sendCounts(rows) { const c = { email: 0, wa: 0, deploy: 0 }; for (const
 function inboxItems() {
   const out = [];
   for (const id of allChatIds()) { const c = loadChat(id), nm = agentName(id); if (!c) continue;
-    if ((c.pending || []).length) { const last = [...(c.messages || [])].reverse().find(m => m.who === 'me'); out.push({ kind: 'haan', agent: id, name: nm, at: (last && last.at) || '', items: c.pending.map(p => ({ label: p.label, input: String(p.input || '').slice(0, 1500), tool: p.tool || '', once: !!p.once })), task: last ? String(last.text).slice(0, 160) : '' }); }
+    const kp = (c.pending || []).filter(p => !p.hasOwnProperty('kapil') || p.kapil); // v3.16 rev A: a team member's own send card is not Kapil's
+    if (kp.length) { const last = [...(c.messages || [])].reverse().find(m => m.who === 'me'); out.push({ kind: 'haan', agent: id, name: nm, at: (last && last.at) || '', items: kp.map(p => ({ label: p.label, input: String(p.input || '').slice(0, 1500), tool: p.tool || '', once: !!p.once })), task: last ? String(last.text).slice(0, 160) : '' }); }
     for (const r of c.requests || []) if (r.status === 'waiting') out.push({ kind: 'submit', agent: id, name: nm, id: r.id, at: r.at, label: '📤 ' + r.summary, by: r.by });
     for (const u of c.agentUpds || []) if (u.status === 'waiting') out.push({ kind: 'agentupd', agent: id, name: nm, id: u.id, at: u.at, label: '🤖 ' + u.name + ': ' + u.summary });
     for (const a of c.approvals || []) if (a.status === 'new') out.push({ kind: 'guestok', agent: id, name: nm, id: a.id, at: a.at, label: '👥 ' + a.by + ' ne approve kiya: ' + a.summary, by: a.by });
@@ -1102,6 +1110,15 @@ function pushReply(agent, text, opts) { // a bot finished: send its real answer,
   if (!((opts.kind || 'chat') === 'chat' && Date.now() - (viewing[agent] || 0) < 20000)) webPush(agentName(agent) + (opts.review ? ' · 🔍 ISA review' : ''), t, agent);
   if (!opts.parallel && (opts.kind || 'chat') === 'chat') for (const g of activeGuestsOf(agent)) if (!gLooking(g.name)) webPush(agentName(agent) + ' · Kapil ka kaam done ✅', t, agent, { guest: g.name }); // Kapil decided (16-12-2026): guests also hear when his task on their bot is done
 }
+// v3.16 rev A (Kapil 29-12-2026, GO): 👔 TEAM MEMBER = a guest record with team:true (department head). Their bot works with THEIR own
+// browser (their Gmail web + company WhatsApp Web), Prabhu CRM read-only, Zoho Books drafts; Kapil's Google connectors never.
+// Normal email / WhatsApp sends: the member's own Haan. Payment, delete, Zoho send, anything else: Kapil's Haan (kapil:true on the card).
+function teamOf(agent) { return activeGuestsOf(agent).find(g => g.team) || null; }
+const TEAM_OK = t => /^mcp__playwright__/.test(String(t || '')); // what a member may approve: their own browser step (a send)
+function teamOff() { return [...new Set((getSettings().knownConnectors || []).filter(x => !/playwright|toshicrm|zoho_?books/i.test(x)))]; }
+function teamSettingsFile() { const f = path.join(STORE, 'team-hook-settings.json');
+  const want = JSON.stringify({ hooks: { PreToolUse: [{ matcher: '.*', hooks: [{ type: 'command', command: '"${TOSHI_NODE:-node}" "' + path.join(PROJECT, 'chat-app', 'team-guard.js') + '"' }] }] } });
+  try { if (fs.readFileSync(f, 'utf8') !== want) throw 0; } catch { fs.writeFileSync(f, want); } return f; }
 function activeGuestsOf(agent) { const d = nowIST().date; return (getSettings().guests || []).filter(g => !g.paused && (g.bots || []).includes(agent) && (!g.until || g.until >= d)); }
 
 // IST clock
@@ -1603,6 +1620,27 @@ function healthAll(why) {
   })().finally(() => { healthBusy = null; });
   return healthBusy;
 }
+// v3.16 rev A (Kapil 29-12-2026): 📊 Team daily summary 19:30 IST in Mr. C's chat (no AI run, no tokens): per team bot today's
+// member requests, replies, sends (log), Haan cards waiting (🔒 Kapil's). settings.teamSum = { time, last }.
+function teamSummary(date) {
+  const k = dayKey(date), team = (getSettings().guests || []).filter(g => g.team && !g.paused); if (!team.length) return '';
+  const L = ['📊 **Team summary · ' + k.replace(/\//g, '-') + '**'];
+  for (const g of team) for (const id of (g.bots || []).filter(validAgent)) {
+    const c = loadChat(id) || {}, msgs = (c.messages || []).filter(m => String(m.at || '').startsWith(k));
+    const asks = msgs.filter(m => m.who === 'me' && m.by === g.name), reps = msgs.filter(m => m.who === 'bot' && !m.side);
+    const sc = sendCounts(sendsOn([k]).filter(r => r.agent === id)), pend = c.pending || [];
+    L.push('', '👔 **' + (g.dept || agentName(id)) + '** (' + g.name + ', ' + agentName(id) + '): ' + asks.length + ' kaam diye · ' + reps.length + ' jawab · ✉️ ' + sc.email + ' email · 💬 ' + sc.wa + ' WhatsApp' +
+      (pend.some(d => d.kapil) ? ' · 🔒 ' + pend.filter(d => d.kapil).length + ' aapka Haan baaki' : '') + (pend.some(d => !d.kapil) ? ' · ⏳ ' + pend.filter(d => !d.kapil).length + ' unka Haan baaki' : ''));
+    asks.slice(-3).forEach(m => L.push('- ' + String(m.text || '').replace(/\s+/g, ' ').slice(0, 90)));
+    if (!asks.length) L.push('- Aaj koi kaam nahi diya.');
+  }
+  return L.join('\n');
+}
+setInterval(() => { try { const s = getSettings(), ts = s.teamSum || {}, n = nowIST(), hm = String(Math.floor(n.min / 60)).padStart(2, '0') + ':' + String(n.min % 60).padStart(2, '0');
+  if (ts.last === n.date || hm < (ts.time || '19:30') || hm > '23:59') return; const txt = teamSummary(n.date);
+  const s2 = getSettings(); s2.teamSum = { ...(s2.teamSum || {}), last: n.date }; writeJSON(SETTINGS_FILE, s2); if (!txt) return;
+  const c = loadChat('mr-c'); c.messages.push({ who: 'bot', text: txt, at: stamp() }); c.unread = true; saveChat('mr-c', c);
+  webPush('📊 Team summary', txt.replace(/\*\*/g, '').split('\n').slice(1).join(' ').slice(0, 200), 'mr-c'); } catch (e) { console.log('team summary:', e.message); } }, 30000);
 setInterval(() => { const s = getSettings(), h = s.healthAuto; if (!h || !h.on) return; const n = nowIST(), t = h.time || '07:30', hm = String(Math.floor(n.min / 60)).padStart(2, '0') + ':' + String(n.min % 60).padStart(2, '0');
   if (hm !== t || h.last === n.date) return; s.healthAuto = { ...h, last: n.date }; writeJSON(SETTINGS_FILE, s); healthAll('auto ' + t).catch(() => {}); }, 30e3);
 function pfSchedule(id, t, alert) { // check one schedule time; save the result on the schedule; red = chat card + one push
@@ -2180,7 +2218,7 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'GET' && (url.pathname === '/' || url.pathname === '/index.html')) {
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store, no-cache, must-revalidate, max-age=0', Pragma: 'no-cache', Expires: '0' });
       let html = fs.readFileSync(path.join(PUBLIC, 'index.html'), 'utf8').replace('__APP_VERSION__', VERSION);
-      if (G) html = html.replace('<head>', '<head><script>window.__GUEST=' + JSON.stringify({ name: G.name, bots: G.bots }).replace(/</g, '\\u003c') + '</script>');
+      if (G) html = html.replace('<head>', '<head><script>window.__GUEST=' + JSON.stringify({ name: G.name, bots: G.bots, team: !!G.team, dept: G.dept || '' }).replace(/</g, '\\u003c') + '</script>');
       return res.end(html);
     }
     if (req.method === 'GET' && /^\/(icon\.svg|icon-180\.png|icon-512\.png|favicon\.ico)$/.test(url.pathname)) {
@@ -2435,7 +2473,7 @@ const server = http.createServer(async (req, res) => {
       if (!text) return json(res, 400, { error: 'Empty message' });
       res.writeHead(200, { 'Content-Type': 'application/x-ndjson', 'Cache-Control': 'no-cache' });
       // v1.9 rev E: end the stream on 'done' (a retry can follow the first process)
-      startRun(b.agent, text, { ...(G ? { tone: b.tone, allowOnce: [], always: false, guest: G.name } : { tone: b.tone, allowOnce: b.allowOnce || [], always: !!b.always }), ...(b.mode === 'parallel' ? { parallel: true, allowOnce: [], always: false } : {}) }, ev => { if (res.writableEnded) return; res.write(JSON.stringify(ev) + '\n'); if (ev.t === 'done') setTimeout(() => res.end(), 50); });
+      startRun(b.agent, text, { ...(G ? { tone: b.tone, allowOnce: G.team ? (b.allowOnce || []).filter(t => TEAM_OK(t) && (loadChat(b.agent).pending || []).some(d => d.tool === t && !d.kapil)) : [], always: false, guest: G.name } : { tone: b.tone, allowOnce: b.allowOnce || [], always: !!b.always }), ...(b.mode === 'parallel' ? { parallel: true, allowOnce: [], always: false } : {}) }, ev => { if (res.writableEnded) return; res.write(JSON.stringify(ev) + '\n'); if (ev.t === 'done') setTimeout(() => res.end(), 50); });
       return;
     }
     if (req.method === 'POST' && url.pathname === '/api/stop') {
@@ -2785,6 +2823,13 @@ const server = http.createServer(async (req, res) => {
           const clash = list.find(x => (s.guests || []).some(o => o.id !== g.id && (o.login === x || (o.logins || []).includes(x)))); if (clash) return json(res, 400, { error: clash + ' is already another guest.' });
           g.logins = list; if (!list.length) delete g.logins; writeJSON(SETTINGS_FILE, s); return json(res, 200, { ok: true, logins: list });
         }
+        if (b.action === 'guestTeam') { // v3.16 rev A: 👔 team member ON / OFF + department
+          const g = (s.guests || []).find(g => g.id === b.id); if (!g) return json(res, 404, { error: 'Guest not found' });
+          g.team = !!b.team; g.dept = String(b.dept || '').replace(/[^\w &.\-]/g, '').slice(0, 30); if (!g.team) { delete g.team; delete g.dept; }
+          if (g.team) { s.ownBrowser = s.ownBrowser || {}; (g.bots || []).forEach(id => { s.ownBrowser[id] = true; }); }
+          writeJSON(SETTINGS_FILE, s); return json(res, 200, { ok: true });
+        }
+        if (b.action === 'teamSumNow') return json(res, 200, { text: teamSummary(nowIST().date) }); // v3.16 rev A: preview of the 19:30 team summary
         if (b.action === 'guestPause') { const g = (s.guests || []).find(g => g.id === b.id); if (g) g.paused = !g.paused; writeJSON(SETTINGS_FILE, s); return json(res, 200, { ok: true }); }
         if (b.action === 'memLimit') { // v3.1 rev C
           const id = String(b.id || ''); if (id !== 'shared' && !validAgent(id)) return json(res, 404, { error: 'Unknown agent' });

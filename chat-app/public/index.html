@@ -13,7 +13,7 @@
 <meta name="theme-color" content="#16202f">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&family=Manrope:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap">
 <style>
-/* Toshi Bot Chat App v3.15 rev E (28-12-2026). Same look as the approved mock. */
+/* Toshi Bot Chat App v3.16 rev A (29-12-2026). Same look as the approved mock. */
 :root{
   --bg:#eef1f6; --surface:#ffffff; --surface-2:#f4f6fa; --line:#d9deea;
   --fg:#16202f; --muted:#5d6a80; --accent:#e58a1f; --accent-ink:#ffffff;
@@ -131,7 +131,7 @@ mark.fm.cur{outline:2px solid #e0a92e;background:rgba(245,195,59,.9)}
 .authc{border:1px solid var(--line);border-radius:10px;padding:8px 10px;margin:6px 0}.authc .upt:first-child{border-top:0}.authc pre{white-space:pre-wrap;word-break:break-all;font-size:12px}
 .upt{display:flex;gap:8px;align-items:center;font-size:13px;padding:4px 0;border-top:1px solid var(--line)}.upt b{flex:1}
 .sbtns .okb{background:var(--accent);color:#fff;border-color:var(--accent);font-weight:600;padding:3px 12px}
-body.guest #liveBtn,body.guest #watch,body.guest #pinBtn,body.guest .panel,body.guest #livePanel,body.guest #sideAdd,body.guest #sideSet,body.guest #asearch,body.guest .side h4{display:none!important}
+body.guest:not(.team) #liveBtn,body.guest #watch,body.guest #pinBtn,body.guest .panel,body.guest:not(.team) #livePanel,body.guest #sideAdd,body.guest #sideSet,body.guest #asearch,body.guest .side h4{display:none!important}
 body.guest .app{grid-template-columns:240px minmax(0,1fr)}
 @media (max-width:900px){body.guest .app{grid-template-columns:minmax(0,1fr)}}
 .m .byl{display:block;font-size:11px;font-weight:600;opacity:.85;margin-bottom:2px}
@@ -321,6 +321,7 @@ label:has(> input[type=checkbox]:checked){color:var(--fg)}
 @media (prefers-reduced-motion:reduce){*{animation:none!important}}
 .revbtn{margin-left:auto;font-size:12px;padding:3px 8px}.revcard{border-radius:10px;padding:8px 10px;margin:6px 0;border:1px solid var(--line,#ccc)}.revcard.rfail{background:#c0392b18;border-color:#c0392b66}.revcard.rpass{background:#1a7f3718;border-color:#1a7f3766}.revcard .revn{font-size:13px;margin:2px 0 6px}
 .hcGo{width:100%;font-weight:600;padding:10px}.hcCard{border:1px solid var(--line,#ddd);border-radius:12px;padding:10px;margin-top:8px}.hcSum{display:flex;gap:6px;margin:8px 0}.hcP{flex:1;text-align:center;border-radius:8px;padding:6px;font-weight:700;font-size:13px}.hcP.g{background:#dcfce7;color:#166534}.hcP.y{background:#fef9c3;color:#854d0e}.hcP.r{background:#fee2e2;color:#991b1b}.hcRow{display:flex;gap:8px;align-items:flex-start;justify-content:space-between;border-top:1px solid var(--line,#eee);padding:7px 0}.hcNm{font-weight:600}.hcFix{font-size:12px;color:var(--accent,#0b6efd)}
+body.team #liveMode{display:none!important} /* v3.16 rev A: team member: only their bot's own browser */
 </style>
 <style id="layout38">
 /* ---------- v3.8 rev A: Mac = Design B (one thin header line, hides while reading); phone = Design A (bot list screen + full-screen chat) ---------- */
@@ -1089,6 +1090,16 @@ function msgActions(d, text, meta) {
   return row;
 }
 function addApproval(items) {
+  if (GUEST && GUEST.team) { // v3.16 rev A: 👔 the member says Haan for their own sends; 🔒 items wait for Kapil
+    const mine = items.filter(i => !i.kapil), kap = items.filter(i => i.kapil);
+    if (kap.length) { const n = el('div', 'tool', '🔒 Kapil ka Haan chahiye: ' + kap.map(i => i.label).join(', ') + '. Unhe unke app mein dikh gaya hai.'); $('msgs').append(n); }
+    if (mine.length) { const box = el('div', 'ask'); box.append(el('b', null, '🙏 Aapka Haan chahiye')); for (const it of mine) { box.append(el('div', null, it.label)); if (it.input) box.append(el('code', null, it.input)); }
+      const btns = el('div', 'btns'), yes = el('button', 'btn pri', '✅ Haan, bhejo'), no = el('button', 'btn', '❌ Nahi');
+      yes.onclick = () => { box.remove(); send('Haan, approved. Go ahead with exactly what you asked for.', { allowOnce: mine.map(i => i.tool).filter(Boolean) }); };
+      no.onclick = () => { if (!confirm('Pakka skip karein?')) return; box.remove(); send('❌ Nahi (Haan card se): do not do that. Skip it and continue or stop.'); };
+      btns.append(yes, no); box.append(btns); $('msgs').append(box); }
+    scroll(); return;
+  }
   if (GUEST) { const n = el('div', 'tool', '⏳ This needs Kapil\'s Haan. He will see it in his app.'); $('msgs').append(n); scroll(); return; }
   const box = el('div', 'ask'); box.append(el('b', null, 'Needs your OK'));
   for (const it of items) { box.append(el('div', null, it.label)); if (it.input) box.append(el('code', null, it.input)); if (it.once && it.tool) box.append(el('div', 'note', 'Haan khulega: ' + label(it.tool) + ' (sirf is baar)')); }
@@ -1148,7 +1159,7 @@ async function loadAgentsQuiet() {
 async function loadChatMeta() { const d = await (await fetch('/api/chat?agent=' + encodeURIComponent(cur))).json(); $('allowList').textContent = d.allow.length ? d.allow.map(label).join(', ') : 'None yet'; }
 
 let attached = [];
-if (GUEST) { document.body.classList.add('guest'); const gb = el('div', 'guestbar', 'Guest: ' + GUEST.name + ' · Toshi Bot (shared by Kapil) '); const pb = el('button', 'btn', '🔔 Alerts chalu karo'); pb.type = 'button'; pb.onclick = () => enablePush(); const pt = el('button', 'btn', 'Test'); pt.type = 'button'; pt.onclick = () => post('/api/push/test', {}).then(r => { $('gPushMsg').textContent = r.devices ? '✅ Test bheja' : 'Pehle 🔔 dabayein'; }).catch(e => { $('gPushMsg').textContent = e.message; }); const pm = el('span', 'msg'); pm.id = 'gPushMsg'; gb.append(pb, pt, pm); document.body.prepend(gb); } // v3.10 rev W: guest alerts on their own phone
+if (GUEST) { document.body.classList.add('guest'); if (GUEST.team) document.body.classList.add('team'); const gb = el('div', 'guestbar', (GUEST.team ? '👔 ' + GUEST.name + (GUEST.dept ? ' · ' + GUEST.dept : '') + ' · Toshi Bot (Login: 🔴 Live → 🖱 Control) ' : 'Guest: ' + GUEST.name + ' · Toshi Bot (shared by Kapil) ')); const pb = el('button', 'btn', '🔔 Alerts chalu karo'); pb.type = 'button'; pb.onclick = () => enablePush(); const pt = el('button', 'btn', 'Test'); pt.type = 'button'; pt.onclick = () => post('/api/push/test', {}).then(r => { $('gPushMsg').textContent = r.devices ? '✅ Test bheja' : 'Pehle 🔔 dabayein'; }).catch(e => { $('gPushMsg').textContent = e.message; }); const pm = el('span', 'msg'); pm.id = 'gPushMsg'; gb.append(pb, pt, pm); document.body.prepend(gb); } // v3.10 rev W: guest alerts on their own phone
 function showFiles() { // v2.7 rev C: ✕ removes a file before sending (the copy in iCloud uploads stays)
   const f = $('files'); f.replaceChildren();
   attached.forEach((a, i) => { const c = el('span', 'file', '📄 ' + a.name + ' '); const x = el('button', 'fx', '✕'); x.type = 'button'; x.title = 'Remove'; x.setAttribute('aria-label', 'Remove ' + a.name); x.onclick = () => { attached.splice(i, 1); showFiles(); }; c.append(x); f.append(c); });
@@ -1958,7 +1969,9 @@ async function loadSettings() {
       rb.onclick = () => { rp.hidden = !rp.hidden; };
       const em = el('button', 'btn', '✉️ Emails (' + (1 + (g.logins || []).length) + ')'); em.type = 'button'; em.title = 'Same guest, more Tailscale login emails'; // v3.15 rev C
       em.onclick = () => { const v = prompt('' + g.name + ' ke aur login emails (comma se alag). Main email: ' + g.login, (g.logins || []).join(', ')); if (v === null) return; post('/api/settings', { action: 'guestLogins', id: g.id, logins: v }).then(loadSettings).catch(e => alert(e.message)); };
-      top.append(ap, rb, em, pz, rm); it.append(top, rp); gl.append(it);
+      const tm = el('button', 'btn', g.team ? '👔 Team: ON · ' + (g.dept || '') : '👔 Team member: OFF'); tm.type = 'button'; tm.title = 'ON: department head — bot uses THEIR own browser (their Gmail / WhatsApp), CRM read-only, Zoho drafts, their Haan for normal sends, your Haan for payment / delete; 📊 summary 19:30'; // v3.16 rev A
+      tm.onclick = () => { if (g.team) { if (confirm('Team member OFF for ' + g.name + '?')) post('/api/settings', { action: 'guestTeam', id: g.id, team: false }).then(loadSettings); return; } const d = prompt('Department (e.g. Accounts):', 'Accounts'); if (d === null) return; post('/api/settings', { action: 'guestTeam', id: g.id, team: true, dept: d }).then(loadSettings).catch(e => alert(e.message)); };
+      top.append(tm, ap, rb, em, pz, rm); it.append(top, rp); gl.append(it);
     }
   }
   { const b = s.briefView || {}; $('brOn').checked = b.on !== false; $('brTime').value = b.time || '09:00'; $('brSmart').checked = b.smart !== false; $('brGuests').checked = b.guests !== false; // v3.10 rev Z

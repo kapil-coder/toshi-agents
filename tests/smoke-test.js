@@ -231,6 +231,31 @@ const fails = []; const check = (ok, what) => { console.log((ok ? '  ✓ ' : '  
       await p.evaluate(id => fetch('/api/settings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'guestLogins', id, logins: 'Ritvik@Client.co' }) }), gid0);
       const g2a = await p.evaluate(h => fetch('/api/agents', { headers: h }).then(r => r.json()), H('ritvik@client.co')), who2 = await p.evaluate(h => fetch('/api/whoami', { headers: h }).then(r => r.json()), H('ritvik@client.co'));
       check(sl === 400 && g2a.length === 1 && g2a[0].id === 'linkedin-desk' && who2.role === 'guest' && who2.name === 'Ritvik', '✉️ Guest with 2 emails: second email = same guest, same bot only; bad email refused (v3.15 rev C)'); }
+    { // v3.16 rev A: 👔 team member (department head)
+      const J = (u, b, h) => p.evaluate(([u, b, h]) => fetch(u, { method: b ? 'POST' : 'GET', headers: h || { 'Content-Type': 'application/json' }, ...(b ? { body: JSON.stringify(b) } : {}) }).then(async r => ({ s: r.status, t: await r.text() })), [u, b, h]);
+      await J('/api/settings', { action: 'guestAdd', name: 'Asha', login: 'asha@test.in', bots: ['drawing-desk'], until: '2099-12-31' });
+      const tid = (await p.evaluate(() => fetch('/api/settings').then(r => r.json()))).guests.find(g => g.name === 'Asha').id;
+      await J('/api/settings', { action: 'guestTeam', id: tid, team: true, dept: 'Accounts' });
+      const st1 = await p.evaluate(() => fetch('/api/settings').then(r => r.json())), home = await J('/', null, H('asha@test.in'));
+      check(st1.ownBrowser['drawing-desk'] === true && /"team":true/.test(home.t) && /"dept":"Accounts"/.test(home.t), '👔 Team member ON: own browser, app knows team + department (v3.16 rev A)');
+      await J('/api/chat', { agent: 'drawing-desk', message: 'teamtest' }, H('asha@test.in'));
+      const c1 = JSON.parse((await J('/api/chat?agent=drawing-desk')).t), lt = c1.messages.filter(m => m.who === 'bot').pop().text, pd = c1.pending || [];
+      check(/team env 1\|\|1 settings yes pw ok note yes/.test(lt) && pd.length === 2 && pd[0].kapil === false && pd[1].kapil === true,
+        '👔 Team run: no auto-send, browser send asks, team-guard on, own browser on, team note; send card = member, payment card = 🔒 Kapil (v3.16 rev A)');
+      const sum = JSON.parse((await J('/api/settings', { action: 'teamSumNow' })).t).text || '';
+      check(/Team summary/.test(sum) && /Accounts/.test(sum) && /Asha/.test(sum) && /1 kaam diye/.test(sum) && /🔒 1 aapka Haan/.test(sum), '📊 Team daily summary (19:30): tasks, sends, Haan waiting (v3.16 rev A)');
+      await J('/api/chat', { agent: 'drawing-desk', message: 'teamtest haan', allowOnce: ['mcp__playwright__browser_click', 'mcp__claude_ai_Zoho_Books__create_customer_payment'] }, H('asha@test.in'));
+      const lt2 = JSON.parse((await J('/api/chat?agent=drawing-desk')).t).messages.filter(m => m.who === 'bot').pop().text;
+      check(lt2 === 'team allowed pw', '👔 Member Haan opens only their own send, never the 🔒 payment (v3.16 rev A)');
+      const sc = [await J('/api/screen?agent=drawing-desk', null, H('asha@test.in')), await J('/api/screen?agent=drawing-desk&mode=mac', null, H('asha@test.in')), await J('/api/screen?agent=linkedin-desk', null, H('asha@test.in')),
+        await J('/api/control', { agent: 'drawing-desk', mac: true, type: 'click', x: .5, y: .5 }, H('asha@test.in'))].map(r => r.s);
+      check(sc[0] !== 403 && sc.slice(1).every(x => x === 403), '👔 Member Live: only their bot\'s own browser; Mac screen / other bots blocked (v3.16 rev A)');
+      const TG = path.join(ROOT, 'chat-app', 'team-guard.js'), TD = path.join(tmp, 'icloud', 'drawing-desk'); fs.mkdirSync(TD, { recursive: true });
+      const tgh = (tool, inp) => { const o = execSync('node ' + JSON.stringify(TG), { input: JSON.stringify({ tool_name: tool, tool_input: inp, cwd: tmp }), env: { ...process.env, TOSHI_TEAM: '1', TOSHI_TEAM_DIR: TD, TOSHI_ALLOW: '' } }).toString(); return /"deny"/.test(o) ? 'deny' : 'ok'; };
+      const tr = [tgh('Read', { file_path: path.join(TD, 'a.txt') }), tgh('Write', { file_path: 'icloud/drawing-desk/work/new.md' }), tgh('Read', { file_path: 'icloud/linkedin-desk/x.md' }), tgh('Write', { file_path: 'RULEBOOK.md' }),
+        tgh('Bash', { command: 'ls' }), tgh('mcp__toshicrm__search_leads', {}), tgh('mcp__toshicrm__update_lead_status', {}), tgh('mcp__claude_ai_Gmail__send_message', {}), tgh('mcp__playwright__browser_click', {}), tgh('Grep', { pattern: 'x' })].join(',');
+      check(tr === 'ok,ok,deny,deny,deny,ok,deny,deny,ok,deny', '👔 team-guard: files only in own folder, no Bash, CRM read-only, Kapil\'s Gmail blocked, browser OK (v3.16 rev A)');
+      await J('/api/settings', { action: 'guestRemove', id: tid }); }
     const gS = await p.evaluate(h => fetch('/api/settings', { headers: h }).then(r => r.status), H('ritvik@test.in'));
     const gC = await p.evaluate(h => fetch('/api/chat?agent=mr-c', { headers: h }).then(r => r.status), H('ritvik@test.in'));
     const gX = await p.evaluate(h => fetch('/api/agents', { headers: h }).then(r => r.status), H('stranger@test.in'));
