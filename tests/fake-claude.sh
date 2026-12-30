@@ -1,6 +1,8 @@
 #!/bin/bash
 # Fake Claude CLI for smoke tests (no real AI calls)
 if [ "$1" = "--version" ]; then echo "2.1.296 (Claude Code)"; exit 0; fi
+if [ "$1" = "--help" ]; then echo "  --chrome   Turn on Claude in Chrome"; echo "  --no-chrome   Turn off Claude in Chrome"; exit 0; fi
+if [[ "${@: -1}" == *chrometest* ]]; then c=on; [[ "$*" == *"--no-chrome"* ]] && c=off; echo '{"type":"assistant","message":{"content":[{"type":"text","text":"chrome '$c'"}]}}'; echo '{"type":"result","subtype":"success","session_id":"11111111-1111-1111-1111-111111111111","permission_denials":[]}'; exit 0; fi
 # v3.10 rev F: Claude login tests (good / expired long token in CLAUDE_CODE_OAUTH_TOKEN)
 AUTHFAIL='{"type":"assistant","message":{"content":[{"type":"text","text":"Failed to authenticate: this login reached its time limit and cannot be renewed. Run claude auth login to sign in again"}]}}'
 if [[ "$*" == *"--output-format json"* && "$CLAUDE_CODE_OAUTH_TOKEN" == *expired* ]]; then echo '{"type":"result","is_error":true,"result":"Failed to authenticate: OAuth token has expired"}'; exit 1; fi

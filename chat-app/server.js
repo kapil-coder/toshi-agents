@@ -9,7 +9,7 @@ const path = require('path');
 const os = require('os');
 const { spawn, execFile } = require('child_process');
 
-const VERSION = 'v3.16 rev A';
+const VERSION = 'v3.16 rev B';
 const PORT = Number(process.env.PORT || 3737);
 const HOST = process.env.HOST || '127.0.0.1'; // local only; use Tailscale later for MacBook/iPhone
 const PROJECT = path.resolve(__dirname, '..');
@@ -43,6 +43,9 @@ function tailscaleIp() {
 }
 let claudeVersion = 'checking…';
 execFile('claude', ['--version'], (e, out) => { claudeVersion = e ? 'not found' : String(out).trim(); });
+// v3.16 rev B (Kapil 30-12-2026): bots must never drive Kapil's own Chrome through the Claude in Chrome extension (LinkedIn tabs opened
+// in his window). Every bot run gets --no-chrome (only if this Claude Code knows the flag, so an older CLI keeps working).
+let NO_CHROME = []; execFile('claude', ['--help'], { maxBuffer: 1 << 20 }, (e, out) => { if (/--no-chrome\b/.test(String(out || ''))) NO_CHROME = ['--no-chrome']; });
 
 // ---------- v2.8 who is asking: Kapil (owner) or a guest (Tailscale login) ----------
 // The Mac itself (bots, localhost) = owner. Remote requests come through Tailscale; their login decides.
@@ -214,7 +217,7 @@ function reviewNote(agent, rp) {
 }
 function runClaude(agent, message, opts, onEvent) {
   const chat = loadChat(agent);
-  const args = ['-p', '--output-format', 'stream-json', '--verbose', '--permission-mode', 'default'];
+  const args = ['-p', '--output-format', 'stream-json', '--verbose', '--permission-mode', 'default', ...NO_CHROME];
   if (agent !== 'mr-c' && !isGroup(agent)) args.push('--agent', agent);
   const model = (getSettings().models || {})[agent];
   if (['opus', 'sonnet', 'haiku'].includes(model)) args.push('--model', model); // per-bot model (v0.9 rev D)
@@ -1408,7 +1411,7 @@ function authView() {
 function authCheck() { // one tiny Claude call with the normal login; if that fails, with the backup token
   return new Promise(resolve => {
     if (authChecking) return resolve({ ok: false, msg: 'Check already running' }); authChecking = true;
-    const run = useToken => new Promise(r => { let out = '', err = ''; const ch = spawn('claude', ['-p', '--output-format', 'json', '--', 'Reply with just: OK'], { cwd: PROJECT, env: claudeEnv(useToken), stdio: ['ignore', 'pipe', 'pipe'] });
+    const run = useToken => new Promise(r => { let out = '', err = ''; const ch = spawn('claude', ['-p', '--output-format', 'json', ...NO_CHROME, '--', 'Reply with just: OK'], { cwd: PROJECT, env: claudeEnv(useToken), stdio: ['ignore', 'pipe', 'pipe'] });
       const t = setTimeout(() => { try { ch.kill(); } catch {} }, 120e3); ch.stdout.on('data', d => out += d); ch.stderr.on('data', d => err += d);
       ch.on('error', e => { clearTimeout(t); r({ ok: false, auth: false, msg: e.message }); });
       ch.on('close', code => { clearTimeout(t); let j = null; try { j = JSON.parse(out); } catch {} const txt = String((j && j.result) || '') + '\n' + err;
@@ -2491,7 +2494,7 @@ const server = http.createServer(async (req, res) => {
         'tools (array from: Zoho CRM, Zoho Books, Gmail, Google Sheets, Google Drive, Calendar, Web search, Browser, Apollo, WhatsApp), ' +
         'schedule (e.g. "Only when I ask", "Daily 08:30 IST"), askBefore (array), rules (newline separated hard rules), paused (boolean). ' +
         'Never invent facts not in the text.\n\nGROK INSTRUCTIONS:\n' + String(b.text || '').slice(0, 20000);
-      const ch = spawn('claude', ['-p', '--output-format', 'json', '--permission-mode', 'default', '--', prompt], { cwd: PROJECT, env: claudeEnv() });
+      const ch = spawn('claude', ['-p', '--output-format', 'json', '--permission-mode', 'default', ...NO_CHROME, '--', prompt], { cwd: PROJECT, env: claudeEnv() });
       let out = '', err = '';
       ch.stdout.on('data', d => out += d); ch.stderr.on('data', d => err += d);
       ch.on('error', e => json(res, 500, { error: e.message }));

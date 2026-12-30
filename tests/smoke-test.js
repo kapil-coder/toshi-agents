@@ -231,6 +231,9 @@ const fails = []; const check = (ok, what) => { console.log((ok ? '  ✓ ' : '  
       await p.evaluate(id => fetch('/api/settings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'guestLogins', id, logins: 'Ritvik@Client.co' }) }), gid0);
       const g2a = await p.evaluate(h => fetch('/api/agents', { headers: h }).then(r => r.json()), H('ritvik@client.co')), who2 = await p.evaluate(h => fetch('/api/whoami', { headers: h }).then(r => r.json()), H('ritvik@client.co'));
       check(sl === 400 && g2a.length === 1 && g2a[0].id === 'linkedin-desk' && who2.role === 'guest' && who2.name === 'Ritvik', '✉️ Guest with 2 emails: second email = same guest, same bot only; bad email refused (v3.15 rev C)'); }
+    { await p.evaluate(() => fetch('/api/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ agent: 'drawing-desk', message: 'chrometest' }) }).then(r => r.text()));
+      const ct = await p.evaluate(() => fetch('/api/chat?agent=drawing-desk').then(r => r.json()).then(d => d.messages.filter(m => m.who === 'bot').pop().text));
+      check(ct === 'chrome off', 'Bot runs never use Kapil\'s own Chrome (--no-chrome, v3.16 rev B)'); }
     { // v3.16 rev A: 👔 team member (department head)
       const J = (u, b, h) => p.evaluate(([u, b, h]) => fetch(u, { method: b ? 'POST' : 'GET', headers: h || { 'Content-Type': 'application/json' }, ...(b ? { body: JSON.stringify(b) } : {}) }).then(async r => ({ s: r.status, t: await r.text() })), [u, b, h]);
       await J('/api/settings', { action: 'guestAdd', name: 'Asha', login: 'asha@test.in', bots: ['drawing-desk'], until: '2099-12-31' });
