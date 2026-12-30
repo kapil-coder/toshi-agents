@@ -1,5 +1,7 @@
 #!/bin/bash
-# Toshi Bot guard hook v0.9 (16-12-2026)
+# Toshi Bot guard hook v1.0 (30-12-2026)
+# v1.0 (Kapil 30-12-2026, app v3.17 rev A): AiSensy WhatsApp connector: get_* = allowed; send_message (1-5 numbers) = auto-send when ON,
+#       else Haan; send_bulk = Kapil's Haan EVERY time (this run only). No delete tool exists.
 # v0.9 (Kapil 16-12-2026): Netlify deploy-site of an EXISTING site runs without a card for the bots Kapil ticked (TOSHI_NETLIFY_DEPLOY=1,
 #       never for guests). New site, env vars, names, forms, access, team: the normal Haan card as before.
 # v0.8 rev B (Kapil 13-12-2026): Supabase create_project moved from blocked to "Haan every time".
@@ -26,6 +28,24 @@ decide() {
   printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"%s","permissionDecisionReason":"%s"}}\n' "$1" "$2"
   exit 0
 }
+
+# 1e. AiSensy (v1.0)
+case "$t" in
+  mcp__aisensy__*)
+    op="${t##*__}"
+    case "$op" in
+      get_*) decide allow "AiSensy read (no message sent): $tool";;
+      send_message)
+        for a in $TOSHI_ALLOW; do [ "$a" = "$tool" ] && decide allow "Approved by Kapil (Haan): $tool"; done
+        [ "$TOSHI_AUTOSEND" = "1" ] && decide allow "AiSensy 1-5 numbers, auto-send ON (Kapil 30-12-2026): $tool"
+        decide ask "AiSensy WhatsApp send needs Kapil's Haan: $tool";;
+      send_bulk)
+        for a in $TOSHI_ALLOW_ONCE; do [ "$a" = "$tool" ] && decide allow "Approved by Kapil (Haan, this run): $tool"; done
+        decide ask "AiSensy BULK WhatsApp (more than 5 numbers) needs Kapil's Haan every time: $tool";;
+      *) decide deny "AiSensy: unknown operation blocked: $tool";;
+    esac
+    ;;
+esac
 
 # 1a. Zoho Books (v0.6): drafts allowed, payments/expenses ask, deletes and everything else blocked
 case "$t" in

@@ -11,6 +11,12 @@
       "args": [
         "${HOME}/toshi-agents/chat-app/toshicrm-mcp.js"
       ]
+    },
+    "aisensy": {
+      "command": "node",
+      "args": [
+        "${HOME}/toshi-agents/chat-app/aisensy-mcp.js"
+      ]
     }
   }
 }

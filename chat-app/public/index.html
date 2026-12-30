@@ -13,7 +13,7 @@
 <meta name="theme-color" content="#16202f">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&family=Manrope:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap">
 <style>
-/* Toshi Bot Chat App v3.16 rev B (30-12-2026). Same look as the approved mock. */
+/* Toshi Bot Chat App v3.17 rev A (30-12-2026). Same look as the approved mock. */
 :root{
   --bg:#eef1f6; --surface:#ffffff; --surface-2:#f4f6fa; --line:#d9deea;
   --fg:#16202f; --muted:#5d6a80; --accent:#e58a1f; --accent-ink:#ffffff;
@@ -563,6 +563,15 @@ body.team #liveMode{display:none!important} /* v3.16 rev A: team member: only th
         <div class="fld" style="align-content:end"><div class="btns"><button class="btn pri" id="crmSave" type="button">Save & test</button><button class="btn" id="crmTest" type="button">Test connection</button></div></div>
       </div>
       <div class="msg" id="crmMsg"></div>
+      <h4 style="margin:10px 0 0">💚 AiSensy WhatsApp connector</h4>
+      <div class="note">Company WhatsApp Business API (approved templates via AiSensy API campaigns). AiSensy panel → API Key → copy → paste here once (saved only in the Mac's Keychain). 1–5 numbers go when you ask; more than 5 = 🙏 Haan card every time. Guests / team bots never. (v3.17 rev A)</div>
+      <div class="f2">
+        <div class="fld"><label for="aisKey">API key <span id="aisSaved" class="meta"></span></label><input type="password" id="aisKey" autocomplete="off" placeholder="AiSensy API key"></div>
+        <div class="fld" style="align-content:end"><div class="btns"><button class="btn pri" id="aisSave" type="button">Save & test</button><button class="btn" id="aisTest" type="button">🔄 Test</button></div></div>
+      </div>
+      <div class="fld"><span class="lbl">Bots with AiSensy</span><div class="opts" id="aisBots"></div></div>
+      <div class="btns"><button class="btn" id="aisBotsSave" type="button">Save bots</button><span class="msg" id="aisMsg"></span></div>
+      <div id="aisLog" class="note"></div>
       <h4 style="margin:10px 0 0">👥 Team Desk on WhatsApp</h4>
       <div class="note">Team asks in a WhatsApp group, starting with the trigger word. Answers come only from files in iCloud Drive → ToshiAgents → <b>team-info</b> (FAQ, price list, order status sheets). No internet, email, Zoho or other bots for the team.</div>
       <div class="opts"><label><input type="checkbox" id="tmOn"> Team Desk ON</label></div>
@@ -1891,6 +1900,16 @@ $('tmSave').onclick = () => post('/api/team', { enabled: $('tmOn').checked, grou
   members: $('tmMembers').value, topics: $('tmTopics').value, interval: Number($('tmInt').value), model: $('tmModel').value,
   refreshOn: $('tmRef').checked, refreshTimes: $('tmRefTimes').value, sources: $('tmSources').value, refreshAgent: $('tmRefAgent').value }).then(() => { $('tmMsg').textContent = 'Saved ✓'; loadTeam(); }).catch(e => { $('tmMsg').textContent = e.message; });
 $('tmRefNow').onclick = () => post('/api/team', { action: 'refreshNow' }).then(() => { $('tmMsg').textContent = 'Refreshing… see the bot chat'; }).catch(e => { $('tmMsg').textContent = e.message; });
+// v3.17 rev A: 💚 AiSensy
+async function loadAis() { try { const [d, ag] = await Promise.all([fetch('/api/aisensy').then(r => r.json()), fetch('/api/agents').then(r => r.json())]);
+  $('aisSaved').textContent = d.keySaved ? '✓ saved' : '✗ not saved'; const box = $('aisBots'); box.replaceChildren();
+  for (const a of ag) { const l = el('label'); const c = el('input'); c.type = 'checkbox'; c.value = a.id; c.checked = (d.bots || []).includes(a.id); l.append(c, document.createTextNode(' ' + a.name + ' ')); box.append(l); }
+  $('aisLog').replaceChildren(...(d.log || []).length ? [el('b', null, '📋 Last sends'), ...d.log.map(r => el('div', null, r.at + ' · ' + r.agent + ' · ' + r.campaign + ' · ' + r.kind + ' · ✓ ' + r.sent + ' · ✗ ' + r.failed + (r.skipped ? ' · skipped ' + r.skipped : '')))] : [el('span', null, '📋 No AiSensy sends yet.')]); } catch {} }
+const aisCall = body => fetch('/api/aisensy', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then(async r => { const d = await r.json(); $('aisMsg').textContent = d.msg || d.error || 'Saved ✓'; $('aisMsg').style.color = r.ok ? 'var(--ok)' : 'var(--bad)'; loadAis(); });
+$('aisSave').onclick = () => { const k = $('aisKey').value.trim(); if (!k) { $('aisMsg').textContent = 'Paste the key first.'; return; } $('aisMsg').textContent = 'Saving…'; aisCall({ key: k }).finally(() => { $('aisKey').value = ''; }); };
+$('aisTest').onclick = () => { $('aisMsg').textContent = 'Testing (no message is sent)…'; aisCall({ action: 'test' }); };
+$('aisBotsSave').onclick = () => aisCall({ action: 'bots', bots: [...document.querySelectorAll('#aisBots input:checked')].map(c => c.value) });
+if (!GUEST) setTimeout(loadAis, 1500);
 const crmCall = body => fetch('/api/toshicrm', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then(async r => { const d = await r.json(); $('crmMsg').textContent = d.msg || d.error || ''; $('crmMsg').style.color = r.ok ? 'var(--ok)' : 'var(--bad)'; });
 $('crmSave').onclick = () => { const k = $('crmKey').value.trim(); if (!k) { $('crmMsg').textContent = 'Paste the key first.'; return; } $('crmMsg').textContent = 'Saving…'; crmCall({ key: k }).finally(() => { $('crmKey').value = ''; }); };
 $('crmTest').onclick = () => { $('crmMsg').textContent = 'Testing…'; crmCall({ action: 'test' }); };

@@ -9,7 +9,7 @@ const path = require('path');
 const os = require('os');
 const { spawn, execFile } = require('child_process');
 
-const VERSION = 'v3.16 rev B';
+const VERSION = 'v3.17 rev A';
 const PORT = Number(process.env.PORT || 3737);
 const HOST = process.env.HOST || '127.0.0.1'; // local only; use Tailscale later for MacBook/iPhone
 const PROJECT = path.resolve(__dirname, '..');
@@ -245,7 +245,9 @@ function runClaude(agent, message, opts, onEvent) {
   const gReads = guestReads(gObj); // v3.10 rev T: read-only Google connectors, locked to Kapil's folders (hook guest-read.js)
   const tg = teamOf(agent), isMember = !!(tg && opts.guest === tg.name); // v3.16 rev A
   const off = tg && (!opts.guest || isMember) ? teamOff() : opts.guest ? [...new Set([...(getSettings().knownConnectors || []).filter(x => !(gReads && gReads.tools.includes(gSvc(x)))), 'mcp__playwright', 'mcp__toshicrm'])] : connectorsOff(agent); // v2.8: guest runs get no connectors (v3.10 rev T: except the read-only ones Kapil ticked)
-  if (off.length) args.push('--disallowedTools', ...off);
+  const aisOk = !opts.guest && !tg && (getSettings().aisensyBots || []).includes(agent); // v3.17 rev A: 💚 AiSensy only for the bots Kapil ticked (never guests / team bots)
+  const offAll = aisOk ? off : [...new Set([...off, 'mcp__aisensy'])];
+  if (offAll.length) args.push('--disallowedTools', ...offAll);
   const allow = isMember ? (opts.allowOnce || []).filter(TEAM_OK) : (opts.guest ? (gApprove ? [...new Set([...(chat.allow || []), ...(getSettings().allowAll || [])])].filter(t => !SEND_RE.test(t) && !/^mcp__/.test(t)) : []) : [...new Set([...(chat.allow || []), ...(getSettings().allowAll || []), ...(opts.allowOnce || [])])]).filter(Boolean); // guests: nothing pre-approved // allowAll = approved once for all bots
   if (allow.length) args.push('--allowedTools', ...allow);
   if (tg) args.push('--settings', teamSettingsFile()); // v3.16 rev A: team-guard hook (files only in this bot's folder, no Bash, CRM read-only)
@@ -272,7 +274,7 @@ function runClaude(agent, message, opts, onEvent) {
   // Tools Kapil approved with Haan for this run: the guard hook allows exactly these
   // Own browser per agent (LinkedIn Desk and Mr. C keep the shared profile with the LinkedIn login)
   const env = { ...process.env, TOSHI_ALLOW: allow.join(' '), TOSHI_AGENT: agent, TOSHI_HOP: String(opts.hop || 0),
-    TOSHI_PORT: String(PORT), TOSHI_SHOW_BROWSER: getSettings().showBrowser ? '1' : '', TOSHI_STRICT_SEND: tg || STRICT_SEND_RE.test(agent + ' ' + agentName(agent)) ? '1' : '', TOSHI_TEAM: tg ? '1' : '', TOSHI_TEAM_DIR: tg ? path.join(ICLOUD, botDirName(agent)) : '',
+    TOSHI_PORT: String(PORT), TOSHI_STORE: STORE, TOSHI_SHOW_BROWSER: getSettings().showBrowser ? '1' : '', TOSHI_STRICT_SEND: tg || STRICT_SEND_RE.test(agent + ' ' + agentName(agent)) ? '1' : '', TOSHI_TEAM: tg ? '1' : '', TOSHI_TEAM_DIR: tg ? path.join(ICLOUD, botDirName(agent)) : '',
     TOSHI_AUTOSEND: autoSendOn(agent) && !opts.guest && !tg ? '1' : '', TOSHI_ZOHO_DRAFTS: getSettings().zohoDrafts !== false ? '1' : '',
     // v1.9: bots cannot commit/push in the app repo (git hooks only for bot runs)
     GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'core.hooksPath', GIT_CONFIG_VALUE_0: path.join(PROJECT, 'chat-app', 'git-guard') };
@@ -731,7 +733,7 @@ const allChatIds = () => [...listAgents().map(a => a.id), ...getGroups().map(g =
 const dayKey = d => d.split('-').reverse().join('/'); // yyyy-mm-dd -> dd/mm/yyyy (stamp() prefix)
 const lastDays = (n, end) => { const l = []; let d = end || dayBefore(nowIST().date); for (let i = 0; i < n; i++) { l.push(d); d = dayBefore(d); } return l; };
 function sendsOn(keys) { try { return fs.readFileSync(SENDS_FILE, 'utf8').split('\n').filter(Boolean).map(l => { try { return JSON.parse(l); } catch { return null; } }).filter(x => x && keys.some(k => String(x.t || '').startsWith(k))); } catch { return []; } }
-function sendCounts(rows) { const c = { email: 0, wa: 0, deploy: 0 }; for (const r of rows) { const t = String(r.tool || ''); if (/netlify/i.test(t)) c.deploy++; else if (/whatsapp|wa\b|playwright/i.test(t)) c.wa++; else if (/gmail|mail|send/i.test(t)) c.email++; } return c; }
+function sendCounts(rows) { const c = { email: 0, wa: 0, deploy: 0 }; for (const r of rows) { const t = String(r.tool || ''); if (/netlify/i.test(t)) c.deploy++; else if (/whatsapp|wa\b|playwright|aisensy/i.test(t)) c.wa++; else if (/gmail|mail|send/i.test(t)) c.email++; } return c; }
 // 🙏 Haan inbox
 function inboxItems() {
   const out = [];
@@ -2665,6 +2667,21 @@ const server = http.createServer(async (req, res) => {
         });
         return;
       }
+    }
+    // v3.17 rev A (Kapil 30-12-2026, GO): 💚 AiSensy WhatsApp connector — key in Keychain (never files / logs), bots ticked, send log
+    if (url.pathname === '/api/aisensy') {
+      const AIS_LOG = path.join(STORE, 'aisensy-log.jsonl');
+      const logRows = () => { try { return fs.readFileSync(AIS_LOG, 'utf8').trim().split('\n').filter(Boolean).slice(-15).reverse().map(l => JSON.parse(l)); } catch { return []; } };
+      const test = () => execFile(process.execPath, [path.join(PROJECT, 'chat-app', 'aisensy-mcp.js'), '--test'], { timeout: 40000, env: { ...process.env, TOSHI_STORE: STORE } }, (e, out) =>
+        json(res, e ? 400 : 200, { ok: !e, msg: String(out || (e && e.message) || '').trim().slice(0, 400) }));
+      if (req.method === 'GET') return execFile('security', ['find-generic-password', '-s', 'aisensy-api'], e => json(res, 200, { keySaved: !e || !!process.env.AISENSY_KEY, bots: getSettings().aisensyBots || [], log: logRows() }));
+      const b = await readBody(req);
+      if (b.action === 'test') return test();
+      if (b.action === 'bots') { const s2 = getSettings(); s2.aisensyBots = (Array.isArray(b.bots) ? b.bots : []).filter(validAgent).slice(0, 30); writeJSON(SETTINGS_FILE, s2); return json(res, 200, { ok: true, bots: s2.aisensyBots }); }
+      const k = String(b.key || '').replace(/\s+/g, '');
+      if (!/^[A-Za-z0-9._\-+/=]{20,8000}$/.test(k)) return json(res, 400, { error: 'Yeh AiSensy API key jaisi nahi lagti (copy dobara karein).' });
+      if (process.platform !== 'darwin') return json(res, 400, { error: 'Keychain is only on the Mac.' });
+      return execFile('security', ['add-generic-password', '-U', '-s', 'aisensy-api', '-a', 'toshibot', '-w', k], err => err ? json(res, 500, { error: 'Could not save to Keychain.' }) : test());
     }
     if (req.method === 'POST' && url.pathname === '/api/toshicrm') {
       // Save the ToshiCrm secret key into macOS Keychain (never written to files or logs), then test the connection

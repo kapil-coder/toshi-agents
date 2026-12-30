@@ -234,6 +234,34 @@ const fails = []; const check = (ok, what) => { console.log((ok ? '  ✓ ' : '  
     { await p.evaluate(() => fetch('/api/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ agent: 'drawing-desk', message: 'chrometest' }) }).then(r => r.text()));
       const ct = await p.evaluate(() => fetch('/api/chat?agent=drawing-desk').then(r => r.json()).then(d => d.messages.filter(m => m.who === 'bot').pop().text));
       check(ct === 'chrome off', 'Bot runs never use Kapil\'s own Chrome (--no-chrome, v3.16 rev B)'); }
+    { // v3.17 rev A: 💚 AiSensy connector
+      const GH = path.join(ROOT, '.claude', 'hooks', 'guard.sh');
+      const gd = (tool, env) => { const o = execSync('bash ' + JSON.stringify(GH), { input: JSON.stringify({ tool_name: tool, tool_input: {} }), env: { ...process.env, TOSHI_ALLOW: '', TOSHI_ALLOW_ONCE: '', TOSHI_AUTOSEND: '', ...env } }).toString(); return (/"permissionDecision":"(\w+)"/.exec(o) || [])[1] || 'none'; };
+      const A = 'mcp__aisensy__';
+      const gr = [gd(A + 'send_message', { TOSHI_AUTOSEND: '1' }), gd(A + 'send_message', {}), gd(A + 'send_bulk', { TOSHI_AUTOSEND: '1' }), gd(A + 'send_bulk', { TOSHI_ALLOW: A + 'send_bulk' }), gd(A + 'send_bulk', { TOSHI_ALLOW_ONCE: A + 'send_bulk' }), gd(A + 'get_log', {}), gd(A + 'delete_contact', { TOSHI_AUTOSEND: '1' })].join(',');
+      check(gr === 'allow,ask,ask,ask,allow,allow,deny', '💚 AiSensy guard: 1-5 = auto-send, bulk = Haan every time (only this run), log = free, unknown = blocked (v3.17 rev A)');
+      const http = require('http'); const hits = [];
+      const fake = http.createServer((q, s) => { let d = ''; q.on('data', c => d += c); q.on('end', () => { const j = JSON.parse(d); hits.push(j); s.writeHead(/^91000/.test(j.destination) ? 400 : 200, { 'Content-Type': 'application/json' }); s.end(/^91000/.test(j.destination) ? '{"success":false,"message":"Campaign does not exist"}' : '{"success":"true","submitted_message_id":"m1"}'); }); });
+      await new Promise(r => fake.listen(0, r)); const AU = 'http://127.0.0.1:' + fake.address().port + '/campaign/t1/api/v2', AST = path.join(tmp, 'ais-store');
+      const mcp = msgs => new Promise(res => { const ch = spawn('node', [path.join(ROOT, 'chat-app', 'aisensy-mcp.js')], { env: { ...process.env, AISENSY_URL: AU, AISENSY_KEY: 'testkey_ABCDEFGHIJKLMNOPQRSTUV', TOSHI_STORE: AST, AISENSY_GAP_MS: '5', TOSHI_AGENT: 'expo-bot' } });
+        let out = ''; ch.stdout.on('data', d => { out += d; if (out.trim().split('\n').length >= msgs.length) { ch.kill(); res(out.trim().split('\n').map(l => JSON.parse(l)).sort((a, b) => a.id - b.id)); } }); msgs.forEach((m, i) => ch.stdin.write(JSON.stringify({ jsonrpc: '2.0', id: i + 1, ...m }) + '\n')); setTimeout(() => { ch.kill(); res([]); }, 15000); });
+      const rr = await mcp([{ method: 'tools/list' },
+        { method: 'tools/call', params: { name: 'send_message', arguments: { campaign_name: 'expo_thank_you', destinations: ['9876543210', '+91 98765 43211', 'bad'], user_name: 'Ravi', template_params: ['{{name}}', 'Expo 2026'], media_url: 'https://example.com/b.pdf', media_filename: 'Brochure.pdf', tags: ['Expo 2026'] } } },
+        { method: 'tools/call', params: { name: 'send_message', arguments: { campaign_name: 'x', destinations: ['1', '2', '3', '4', '5', '6'] } } }]);
+      const names = rr[0] && rr[0].result.tools.map(x => x.name).sort().join(','), r1 = rr[1] && JSON.parse(rr[1].result.content[0].text), h = hits[0] || {};
+      const logTxt = (() => { try { return fs.readFileSync(path.join(AST, 'aisensy-log.jsonl'), 'utf8'); } catch { return ''; } })();
+      check(names === 'get_log,get_status,send_bulk,send_message' && r1 && r1.sent === 2 && r1.skipped.length === 1 && hits.length === 2 && h.apiKey === 'testkey_ABCDEFGHIJKLMNOPQRSTUV' && h.campaignName === 'expo_thank_you' && h.destination === '919876543210' && h.userName === 'Ravi' && h.templateParams[0] === 'Ravi' && h.media.filename === 'Brochure.pdf' && h.tags[0] === 'Expo 2026' && rr[2].result.isError && /expo_thank_you/.test(logTxt) && !/testkey/.test(logTxt) && /Prabhu ToshiCrm/.test(r1.next),
+        '💚 AiSensy connector: template + name + brochure sent in AiSensy format, +91 added, bad number skipped, max 5, log has no key, CRM note asked (v3.17 rev A)');
+      const tOut = await new Promise(res => { let o = ''; const ch = spawn('node', [path.join(ROOT, 'chat-app', 'aisensy-mcp.js'), '--test'], { env: { ...process.env, AISENSY_URL: AU, AISENSY_KEY: 'testkey_ABCDEFGHIJKLMNOPQRSTUV' } }); ch.stdout.on('data', d => o += d); ch.on('close', () => res(o)); }); fake.close(); // async: the fake server lives in this process
+      check(/key accepted/.test(tOut) && hits.length === 3 && hits[2].campaignName === '__toshi_key_test_no_send__', '💚 AiSensy Test: checks the key with a campaign that does not exist (nothing sent)');
+      await p.evaluate(() => fetch('/api/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ agent: 'drawing-desk', message: 'aistest' }) }).then(r => r.text()));
+      const a1 = await p.evaluate(() => fetch('/api/chat?agent=drawing-desk').then(r => r.json()).then(d => d.messages.filter(m => m.who === 'bot').pop().text));
+      await p.evaluate(() => fetch('/api/aisensy', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'bots', bots: ['drawing-desk', 'nope'] }) }));
+      await p.evaluate(() => fetch('/api/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ agent: 'drawing-desk', message: 'aistest' }) }).then(r => r.text()));
+      const a2 = await p.evaluate(() => fetch('/api/chat?agent=drawing-desk').then(r => r.json()).then(d => d.messages.filter(m => m.who === 'bot').pop().text));
+      const ag = await p.evaluate(() => fetch('/api/aisensy').then(r => r.json())), gk = await p.evaluate(h => fetch('/api/aisensy', { headers: h }).then(r => r.status), H('ritvik@test.in'));
+      check(a1 === 'ais off store' && a2 === 'ais on store' && ag.bots.join() === 'drawing-desk' && gk === 403, '💚 AiSensy only for ticked bots; guests cannot open it (v3.17 rev A)');
+      await p.evaluate(() => fetch('/api/aisensy', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'bots', bots: [] }) })); }
     { // v3.16 rev A: 👔 team member (department head)
       const J = (u, b, h) => p.evaluate(([u, b, h]) => fetch(u, { method: b ? 'POST' : 'GET', headers: h || { 'Content-Type': 'application/json' }, ...(b ? { body: JSON.stringify(b) } : {}) }).then(async r => ({ s: r.status, t: await r.text() })), [u, b, h]);
       await J('/api/settings', { action: 'guestAdd', name: 'Asha', login: 'asha@test.in', bots: ['drawing-desk'], until: '2099-12-31' });
