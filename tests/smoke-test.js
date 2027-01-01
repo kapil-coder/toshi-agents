@@ -231,6 +231,12 @@ const fails = []; const check = (ok, what) => { console.log((ok ? '  ✓ ' : '  
       await p.evaluate(id => fetch('/api/settings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'guestLogins', id, logins: 'Ritvik@Client.co' }) }), gid0);
       const g2a = await p.evaluate(h => fetch('/api/agents', { headers: h }).then(r => r.json()), H('ritvik@client.co')), who2 = await p.evaluate(h => fetch('/api/whoami', { headers: h }).then(r => r.json()), H('ritvik@client.co'));
       check(sl === 400 && g2a.length === 1 && g2a[0].id === 'linkedin-desk' && who2.role === 'guest' && who2.name === 'Ritvik', '✉️ Guest with 2 emails: second email = same guest, same bot only; bad email refused (v3.15 rev C)'); }
+    { const P2 = b => p.evaluate(b => fetch('/api/settings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b) }).then(r => r.status), b);
+      const gid = (await p.evaluate(() => fetch('/api/settings').then(r => r.json()))).guests.find(g => g.name === 'Ritvik').id;
+      const s1 = await P2({ action: 'guestUntil', id: gid, until: '2001-01-01' }), s2 = await P2({ action: 'guestUntil', id: gid, until: '31/12' }), s3 = await P2({ action: 'guestUntil', id: gid, until: '2099-06-30' });
+      const g3 = (await p.evaluate(() => fetch('/api/settings').then(r => r.json()))).guests.find(g => g.name === 'Ritvik');
+      check(s1 === 400 && s2 === 400 && s3 === 200 && g3.until === '2099-06-30' && (g3.logins || []).includes('ritvik@client.co') && g3.bots.join() === 'linkedin-desk', '📅 Guest end date changed, all other settings kept; past / bad date refused (v3.17 rev B)');
+      await P2({ action: 'guestUntil', id: gid, until: '2099-12-31' }); }
     { await p.evaluate(() => fetch('/api/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ agent: 'drawing-desk', message: 'chrometest' }) }).then(r => r.text()));
       const ct = await p.evaluate(() => fetch('/api/chat?agent=drawing-desk').then(r => r.json()).then(d => d.messages.filter(m => m.who === 'bot').pop().text));
       check(ct === 'chrome off', 'Bot runs never use Kapil\'s own Chrome (--no-chrome, v3.16 rev B)'); }

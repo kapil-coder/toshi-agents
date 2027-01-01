@@ -13,7 +13,7 @@
 <meta name="theme-color" content="#16202f">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&family=Manrope:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap">
 <style>
-/* Toshi Bot Chat App v3.17 rev A (30-12-2026). Same look as the approved mock. */
+/* Toshi Bot Chat App v3.17 rev B (01-01-2027). Same look as the approved mock. */
 :root{
   --bg:#eef1f6; --surface:#ffffff; --surface-2:#f4f6fa; --line:#d9deea;
   --fg:#16202f; --muted:#5d6a80; --accent:#e58a1f; --accent-ink:#ffffff;
@@ -1990,7 +1990,10 @@ async function loadSettings() {
       em.onclick = () => { const v = prompt('' + g.name + ' ke aur login emails (comma se alag). Main email: ' + g.login, (g.logins || []).join(', ')); if (v === null) return; post('/api/settings', { action: 'guestLogins', id: g.id, logins: v }).then(loadSettings).catch(e => alert(e.message)); };
       const tm = el('button', 'btn', g.team ? '👔 Team: ON · ' + (g.dept || '') : '👔 Team member: OFF'); tm.type = 'button'; tm.title = 'ON: department head — bot uses THEIR own browser (their Gmail / WhatsApp), CRM read-only, Zoho drafts, their Haan for normal sends, your Haan for payment / delete; 📊 summary 19:30'; // v3.16 rev A
       tm.onclick = () => { if (g.team) { if (confirm('Team member OFF for ' + g.name + '?')) post('/api/settings', { action: 'guestTeam', id: g.id, team: false }).then(loadSettings); return; } const d = prompt('Department (e.g. Accounts):', 'Accounts'); if (d === null) return; post('/api/settings', { action: 'guestTeam', id: g.id, team: true, dept: d }).then(loadSettings).catch(e => alert(e.message)); };
-      top.append(tm, ap, rb, em, pz, rm); it.append(top, rp); gl.append(it);
+      const ud = el('button', 'btn', '📅 Date badlo'); ud.type = 'button'; ud.title = 'New end date; all other settings stay'; // v3.17 rev B
+      ud.onclick = () => { const v = prompt(g.name + ' ka access kab tak? (dd-mm-yyyy, khali = no end)', g.until ? g.until.split('-').reverse().join('-') : ''); if (v === null) return; const m = /^\s*(\d{1,2})-(\d{1,2})-(\d{4})\s*$/.exec(v);
+        if (v.trim() && !m) { alert('Date dd-mm-yyyy likhein, e.g. 31-12-2027'); return; } post('/api/settings', { action: 'guestUntil', id: g.id, until: m ? m[3] + '-' + m[2].padStart(2, '0') + '-' + m[1].padStart(2, '0') : '' }).then(loadSettings).catch(e => alert(e.message)); };
+      top.append(tm, ud, ap, rb, em, pz, rm); it.append(top, rp); gl.append(it);
     }
   }
   { const b = s.briefView || {}; $('brOn').checked = b.on !== false; $('brTime').value = b.time || '09:00'; $('brSmart').checked = b.smart !== false; $('brGuests').checked = b.guests !== false; // v3.10 rev Z

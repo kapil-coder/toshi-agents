@@ -9,7 +9,7 @@ const path = require('path');
 const os = require('os');
 const { spawn, execFile } = require('child_process');
 
-const VERSION = 'v3.17 rev A';
+const VERSION = 'v3.17 rev B';
 const PORT = Number(process.env.PORT || 3737);
 const HOST = process.env.HOST || '127.0.0.1'; // local only; use Tailscale later for MacBook/iPhone
 const PROJECT = path.resolve(__dirname, '..');
@@ -1124,6 +1124,11 @@ function teamOff() { return [...new Set((getSettings().knownConnectors || []).fi
 function teamSettingsFile() { const f = path.join(STORE, 'team-hook-settings.json');
   const want = JSON.stringify({ hooks: { PreToolUse: [{ matcher: '.*', hooks: [{ type: 'command', command: '"${TOSHI_NODE:-node}" "' + path.join(PROJECT, 'chat-app', 'team-guard.js') + '"' }] }] } });
   try { if (fs.readFileSync(f, 'utf8') !== want) throw 0; } catch { fs.writeFileSync(f, want); } return f; }
+// v3.17 rev B: a guest's access ends in 3 days or less -> one push to Kapil (per end date), so nobody is locked out by surprise
+setInterval(() => { try { const s = getSettings(), today = nowIST().date, lim = new Date(Date.parse(today) + 3 * 864e5).toISOString().slice(0, 10); let ch = false;
+  for (const g of s.guests || []) if (g.until && !g.paused && g.until >= today && g.until <= lim && g.warnedFor !== g.until) { g.warnedFor = g.until; ch = true;
+    webPush('Guest access ending', g.name + ' ka access ' + g.until.split('-').reverse().join('-') + ' ko khatam hoga. Settings → Guests → 📅 Date badlo.', '', { urgent: true }); }
+  if (ch) writeJSON(SETTINGS_FILE, s); } catch (e) { console.log('guest expiry:', e.message); } }, 10 * 60e3);
 function activeGuestsOf(agent) { const d = nowIST().date; return (getSettings().guests || []).filter(g => !g.paused && (g.bots || []).includes(agent) && (!g.until || g.until >= d)); }
 
 // IST clock
@@ -2819,6 +2824,12 @@ const server = http.createServer(async (req, res) => {
           const until = /^\d{4}-\d{2}-\d{2}$/.test(String(b.until || '')) ? b.until : '';
           s.guests = (s.guests || []).filter(g => g.login !== login); s.guests.push({ id: Date.now().toString(36), name, login, bots, until, paused: false });
           writeJSON(SETTINGS_FILE, s); return json(res, 200, { ok: true });
+        }
+        if (b.action === 'guestUntil') { // v3.17 rev B (Kapil 01-01-2027): change the end date, every other setting kept (folders, emails, approve, team)
+          const g = (s.guests || []).find(g => g.id === b.id); if (!g) return json(res, 404, { error: 'Guest not found' });
+          const u = String(b.until || '').trim(); if (u && !/^\d{4}-\d{2}-\d{2}$/.test(u)) return json(res, 400, { error: 'Date dd-mm-yyyy likhein (e.g. 31-12-2027), ya khali = no end.' });
+          if (u && u < nowIST().date) return json(res, 400, { error: 'Yeh date beet chuki hai.' });
+          g.until = u; delete g.warnedFor; writeJSON(SETTINGS_FILE, s); return json(res, 200, { ok: true, until: u });
         }
         if (b.action === 'guestRemove') { s.guests = (s.guests || []).filter(g => g.id !== b.id); writeJSON(SETTINGS_FILE, s); return json(res, 200, { ok: true }); }
         if (b.action === 'guestReads') { const g = (s.guests || []).find(g => g.id === b.id); if (!g) return json(res, 404, { error: 'Guest not found' }); const tools = (Array.isArray(b.tools) ? b.tools : []).filter(t => G_SVC.includes(t)), ids = driveIds(b.links); if (tools.length && !ids.length) return json(res, 400, { error: 'Paste at least one Drive folder or file link.' }); g.reads = tools.length ? { tools, ids, write: b.write === 'edit' ? 'edit' : b.write && tools.includes('sheets') ? 'sheets' : '' } : null; if (!g.reads) delete g.reads; writeJSON(SETTINGS_FILE, s); return json(res, 200, { ok: true, ids }); } // v3.10 rev T
