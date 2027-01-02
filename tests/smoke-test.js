@@ -245,6 +245,9 @@ const fails = []; const check = (ok, what) => { console.log((ok ? '  ✓ ' : '  
       const gd = (tool, env) => { const o = execSync('bash ' + JSON.stringify(GH), { input: JSON.stringify({ tool_name: tool, tool_input: {} }), env: { ...process.env, TOSHI_ALLOW: '', TOSHI_ALLOW_ONCE: '', TOSHI_AUTOSEND: '', ...env } }).toString(); return (/"permissionDecision":"(\w+)"/.exec(o) || [])[1] || 'none'; };
       const A = 'mcp__aisensy__';
       const gr = [gd(A + 'send_message', { TOSHI_AUTOSEND: '1' }), gd(A + 'send_message', {}), gd(A + 'send_bulk', { TOSHI_AUTOSEND: '1' }), gd(A + 'send_bulk', { TOSHI_ALLOW: A + 'send_bulk' }), gd(A + 'send_bulk', { TOSHI_ALLOW_ONCE: A + 'send_bulk' }), gd(A + 'get_log', {}), gd(A + 'delete_contact', { TOSHI_AUTOSEND: '1' })].join(',');
+      const gs = (url, env) => { const o = execSync('bash ' + JSON.stringify(GH), { input: JSON.stringify({ tool_name: 'mcp__playwright__browser_navigate', tool_input: { url } }), env: { ...process.env, TOSHI_NO_WA: '', TOSHI_NO_LI: '', ...env } }).toString(); try { return o.trim() ? JSON.parse(o).hookSpecificOutput.permissionDecision : 'none'; } catch { return 'badjson'; } };
+      const sr = [gs('https://web.whatsapp.com/', { TOSHI_NO_WA: '1' }), gs('https://web.whatsapp.com/', {}), gs('https://www.linkedin.com/feed/', { TOSHI_NO_LI: '1' }), gs('https://www.linkedin.com/feed/', {}), gs('https://mail.google.com/', { TOSHI_NO_WA: '1', TOSHI_NO_LI: '1' })].join(',');
+      check(sr === 'deny,none,deny,none,none', '🔒 WhatsApp Web only for the WhatsApp Bot, LinkedIn only for the LinkedIn bot; other sites fine (v3.17 rev C)');
       check(gr === 'allow,ask,ask,ask,allow,allow,deny', '💚 AiSensy guard: 1-5 = auto-send, bulk = Haan every time (only this run), log = free, unknown = blocked (v3.17 rev A)');
       const http = require('http'); const hits = [];
       const fake = http.createServer((q, s) => { let d = ''; q.on('data', c => d += c); q.on('end', () => { const j = JSON.parse(d); hits.push(j); s.writeHead(/^91000/.test(j.destination) ? 400 : 200, { 'Content-Type': 'application/json' }); s.end(/^91000/.test(j.destination) ? '{"success":false,"message":"Campaign does not exist"}' : '{"success":"true","submitted_message_id":"m1"}'); }); });
@@ -706,7 +709,7 @@ const fails = []; const check = (ok, what) => { console.log((ok ? '  ✓ ' : '  
       const pg = await p.evaluate(() => fetch('/api/preflight').then(r => r.json()));
       const pc = await p.evaluate(() => fetch('/api/preflight', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'check', agent: 'en-50129' }) }).then(r => r.json()));
       const gm = (pc.items || []).find(i => /Gmail/.test(i.name)), li = (pc.items || []).find(i => /LinkedIn/.test(i.name));
-      check((pg.needs['en-50129'] || []).join(',') === 'mcp__claude_ai_Gmail,site:linkedin' && pc.ok === false && gm && gm.level === 'bad' && /Reconnect/.test(gm.fix) && li && li.level === 'info' && !(pc.items || []).some(i => /Supabase/.test(i.name)), 'Pre-flight: needs learnt from runs (Gmail + LinkedIn), Gmail needing login = red with fix, closed browser = info, unused connectors not checked');
+      check((pg.needs['en-50129'] || []).join(',') === 'mcp__claude_ai_Gmail,site:linkedin' && pc.ok === false && gm && gm.level === 'bad' && /Reconnect/.test(gm.fix) && !li && !(pc.items || []).some(i => /Supabase/.test(i.name)), 'Pre-flight: needs learnt from runs (Gmail + LinkedIn), Gmail needing login = red with fix, LinkedIn not checked for a non-LinkedIn bot (v3.17 rev C), unused connectors not checked');
       { const h = await p.evaluate(() => fetch('/api/preflight', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'checkAll' }) }).then(r => r.json()));
         const en = (h.rows || []).find(x => x.id === 'en-50129'), inv = (h.rows || []).find(x => x.id === 'investor-desk'), g2 = await p.evaluate(() => fetch('/api/preflight').then(r => r.json()));
         const ui = await p.evaluate(h => { showHealth(h); return document.getElementById('hcCard').textContent; }, h);
@@ -714,23 +717,23 @@ const fails = []; const check = (ok, what) => { console.log((ok ? '  ✓ ' : '  
           && fs.readdirSync(path.join(tmp, 'icloud', 'reports')).some(f => /^health-\d\d-\d\d-\d{4}\.md$/.test(f)) && /🔴 1|🔴 [1-9]/.test(ui) && /Fix: /.test(ui), '🩺 Health check: all bots in one card, red first with fix, report saved (v3.14)'); }
       const t = new Date(Date.now() + 5.5 * 3600e3).toISOString().slice(11, 16);
       await p.evaluate(t => fetch('/api/schedules', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ agent: 'en-50129', times: t, days: [], task: 'pfholdtest' }) }), t);
-      let sc = null, msgs = [];
+      let sc = null, msgs = [], ibx = [];
       for (let i = 0; i < 40; i++) { await p.waitForTimeout(2000); sc = await p.evaluate(() => fetch('/api/schedules').then(r => r.json()).then(l => l.find(x => x.task === 'pfholdtest'))); msgs = await p.evaluate(() => fetch('/api/chat?agent=en-50129').then(r => r.json()).then(d => d.messages));
-        if (msgs.some(m => /🛫 Pre-flight \[pf:/.test(m.text))) break; }
-      const T = (sc.times || [])[0], held = !!(sc.hold && sc.hold[T]) && !(sc.last && sc.last[T]), alertM = msgs.find(m => /🛫 Pre-flight \[pf:/.test(m.text));
+        ibx = (await p.evaluate(() => fetch('/api/inbox').then(r => r.json()))).pending.filter(x => x.kind === 'pf' && x.agent === 'en-50129'); if (ibx.length) break; }
+      const T = (sc.times || [])[0], held = !!(sc.hold && sc.hold[T]) && !(sc.last && sc.last[T]), alertM = ibx[0] && { text: ibx[0].lines.join(' ') + ' hold' }, noCard = !msgs.some(m => /🛫 Pre-flight/.test(m.text));
       const ran = msgs.some(m => m.who === 'me' && /pfholdtest/.test(m.text));
       await p.evaluate(() => loadChat()).catch(() => {});
       await p.evaluate(a => fetch('/api/preflight', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'skip', id: a[0], t: a[1] }) }), [sc.id, T]);
       const sc2 = await p.evaluate(() => fetch('/api/schedules').then(r => r.json()).then(l => l.find(x => x.task === 'pfholdtest')));
-      check(held && alertM && /Gmail/.test(alertM.text) && /hold/.test(alertM.text) && !ran && sc2.last && sc2.last[T] && !(sc2.hold && sc2.hold[T]), 'Pre-flight red at schedule time: alert card in the bot chat, run held (not started); Skip today clears the hold');
+      const ib2 = (await p.evaluate(() => fetch('/api/inbox').then(r => r.json()))).pending.filter(x => x.kind === 'pf' && x.agent === 'en-50129');
+      check(held && alertM && /Gmail/.test(alertM.text) && noCard && !ran && sc2.last && sc2.last[T] && !(sc2.hold && sc2.hold[T]) && !ib2.length, 'Pre-flight red at schedule time: alert in 🙏 Inbox (not the chat), run held; Skip today clears the hold and the alert (v3.17 rev C)');
       { // v3.12 rev B: same problem at a 2nd schedule time the same day -> same card updated, no 2nd card
-        const n0 = msgs.filter(m => /🛫 Pre-flight \[pf:/.test(m.text)).length;
+        const n0 = ibx.length;
         const t2 = new Date(Date.now() + 5.5 * 3600e3 + 60e3).toISOString().slice(11, 16);
         await p.evaluate(t => fetch('/api/schedules', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ agent: 'en-50129', times: t, days: [], task: 'pfholdtest2' }) }), t2);
-        let m2 = []; for (let i = 0; i < 40; i++) { await p.waitForTimeout(2000); const s3 = await p.evaluate(() => fetch('/api/schedules').then(r => r.json()).then(l => l.find(x => x.task === 'pfholdtest2'))); if (s3 && s3.pf && Object.values(s3.pf).some(v => v.alerted)) break; }
-        m2 = await p.evaluate(() => fetch('/api/chat?agent=en-50129').then(r => r.json()).then(d => d.messages));
-        const cards = m2.filter(m => /🛫 Pre-flight \[pf:/.test(m.text));
-        check(n0 === 1 && cards.length === 1 && cards[0].text.includes(t2), 'Pre-flight: same problem at another time = same card updated, no new card / push (v3.12 rev B)');
+        for (let i = 0; i < 40; i++) { await p.waitForTimeout(2000); const s3 = await p.evaluate(() => fetch('/api/schedules').then(r => r.json()).then(l => l.find(x => x.task === 'pfholdtest2'))); if (s3 && s3.pf && Object.values(s3.pf).some(v => v.alerted)) break; }
+        const m2 = await p.evaluate(() => fetch('/api/chat?agent=en-50129').then(r => r.json()).then(d => d.messages)), cards = (await p.evaluate(() => fetch('/api/inbox').then(r => r.json()))).pending.filter(x => x.kind === 'pf' && x.agent === 'en-50129');
+        check(n0 === 1 && cards.length === 1 && cards[0].times.includes(t2) && !m2.some(m => /🛫 Pre-flight/.test(m.text)), 'Pre-flight: same problem at another time = same Inbox alert updated, no chat card, no new push (v3.17 rev C)');
         const s4 = await p.evaluate(() => fetch('/api/schedules').then(r => r.json()).then(l => l.find(x => x.task === 'pfholdtest2'))); if (s4) await p.evaluate(id => fetch('/api/schedules', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'delete', id }) }), s4.id); }
       await p.evaluate(id => fetch('/api/schedules', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'delete', id }) }), sc.id); }
     // v3.8 rev E: a bare file name the bot wrote is found anywhere in iCloud (owner only)

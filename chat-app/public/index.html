@@ -13,7 +13,7 @@
 <meta name="theme-color" content="#16202f">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&family=Manrope:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap">
 <style>
-/* Toshi Bot Chat App v3.17 rev B (01-01-2027). Same look as the approved mock. */
+/* Toshi Bot Chat App v3.17 rev C (02-01-2027). Same look as the approved mock. */
 :root{
   --bg:#eef1f6; --surface:#ffffff; --surface-2:#f4f6fa; --line:#d9deea;
   --fg:#16202f; --muted:#5d6a80; --accent:#e58a1f; --accent-ink:#ffffff;
@@ -322,6 +322,7 @@ label:has(> input[type=checkbox]:checked){color:var(--fg)}
 .revbtn{margin-left:auto;font-size:12px;padding:3px 8px}.revcard{border-radius:10px;padding:8px 10px;margin:6px 0;border:1px solid var(--line,#ccc)}.revcard.rfail{background:#c0392b18;border-color:#c0392b66}.revcard.rpass{background:#1a7f3718;border-color:#1a7f3766}.revcard .revn{font-size:13px;margin:2px 0 6px}
 .hcGo{width:100%;font-weight:600;padding:10px}.hcCard{border:1px solid var(--line,#ddd);border-radius:12px;padding:10px;margin-top:8px}.hcSum{display:flex;gap:6px;margin:8px 0}.hcP{flex:1;text-align:center;border-radius:8px;padding:6px;font-weight:700;font-size:13px}.hcP.g{background:#dcfce7;color:#166534}.hcP.y{background:#fef9c3;color:#854d0e}.hcP.r{background:#fee2e2;color:#991b1b}.hcRow{display:flex;gap:8px;align-items:flex-start;justify-content:space-between;border-top:1px solid var(--line,#eee);padding:7px 0}.hcNm{font-weight:600}.hcFix{font-size:12px;color:var(--accent,#0b6efd)}
 body.team #liveMode{display:none!important} /* v3.16 rev A: team member: only their bot's own browser */
+.pfold{font-size:12px;opacity:.75;margin:4px 0}.pfold summary{cursor:pointer}.pfold .note{white-space:pre-wrap}
 </style>
 <style id="layout38">
 /* ---------- v3.8 rev A: Mac = Design B (one thin header line, hides while reading); phone = Design A (bot list screen + full-screen chat) ---------- */
@@ -979,6 +980,9 @@ const durTxt = s => s >= 60 ? Math.floor(s / 60) + ' min ' + (s % 60) + ' s' : s
 function bubble(who, text) { const d = el('div', 'm ' + who); d.innerHTML = md(text); return d; }
 function addMsg(who, text, at, meta = {}) {
   const empty = $('msgs').querySelector('.empty'); if (empty) empty.remove();
+  if (who === 'bot' && /^(🛫 Pre-flight|⏭ Skipped \[s:|🔕 ✅ Pre-flight|⏭ Aaj ka \d)/.test(String(text))) { // v3.17 rev C: old pre-flight notes = one small folded line (alerts now live in 🙏 Inbox)
+    const dt = el('details', 'tool pfold'); dt.append(el('summary', null, '🛫 Pre-flight note · ' + String(at || '').slice(0, 16) + ' (🙏 Inbox mein dekhein)'), el('div', 'note', String(text).replace(/ \[(pf|s):[^\]]*\]/g, ''))); $('msgs').append(dt); return dt;
+  }
   let rq = null; if (who === 'me') { const m = /^\[↩ Reply to your earlier message: «([\s\S]*?)»\]\n/.exec(String(text)); if (m) { rq = m[1]; text = String(text).slice(m[0].length); } } // v3.9 reply quote
   // v1.9 rev B: long scheduled / handoff instructions show short (first line + a few words); tap to see all
   const long = who === 'me' && /^(⏰|📨|👁)/.test(text) && text.length > 160;
@@ -2324,6 +2328,12 @@ function inboxShow() {
       b('❌ Nahi', '', x => { if (!confirm('Pakka skip karein? Bot yeh kaam nahi karega.')) { x.disabled = false; return; } openChat(); setTimeout(() => send('❌ Nahi (Haan card se): do not do that. Skip it and continue or stop.'), 700); });
     } else if (it.kind === 'submit') { c.append(el('div', 'what', it.label)); b('✅ Haan, submit', 'pri', () => done(post('/api/submitreq', { agent: it.agent, id: it.id, action: 'approve' }))); b('❌ Nahi', '', () => done(post('/api/submitreq', { agent: it.agent, id: it.id, action: 'reject' }))); }
     else if (it.kind === 'agentupd') { c.append(el('div', 'what', it.label)); b('✅ Haan, lagao', 'pri', () => done(post('/api/agentupd', { agent: it.agent, id: it.id, action: 'apply' }))); b('❌ Nahi', '', () => done(post('/api/agentupd', { agent: it.agent, id: it.id, action: 'skip' }))); }
+    else if (it.kind === 'pf') { // v3.17 rev C: 🛫 pre-flight alert (no longer a chat card)
+      c.append(el('div', 'what', '🛫 ' + it.times.join(', ') + ' IST schedule' + (it.missed.length ? ' · ⏭ missed: ' + it.missed.join(', ') : ' · ⏸ hold (har 5 min check, max 1 ghanta)')));
+      for (const l of it.lines) c.append(el('div', 'note', '• ' + l));
+      if (!it.missed.length) { b('🔄 Re-check', 'pri', () => done(post('/api/preflight', { action: 'recheck', id: it.id, t: it.t }))); b('⏭ Skip today', '', x => { if (!confirm('Aaj ka ' + it.t + ' schedule skip karein?')) { x.disabled = false; return; } done(post('/api/preflight', { action: 'skip', id: it.id, t: it.t })); }); }
+      else b('👍 Theek hai', 'pri', () => done(post('/api/preflight', { action: 'dismiss', id: it.id, t: it.t })));
+    }
     else if (it.kind === 'guestok') { c.append(el('div', 'what', it.label)); b('👍 Theek hai', 'pri', () => done(post('/api/guestapproval', { agent: it.agent, id: it.id, action: 'ok' }))); }
     b('💬 Chat kholo', '', openChat); c.append(btns); box.append(c);
   }

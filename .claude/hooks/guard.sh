@@ -1,5 +1,7 @@
 #!/bin/bash
-# Toshi Bot guard hook v1.0 (30-12-2026)
+# Toshi Bot guard hook v1.1 (02-01-2027)
+# v1.1 (Kapil 02-01-2027, app v3.17 rev C): one owner bot per site: TOSHI_NO_WA=1 blocks opening WhatsApp Web (send with scripts/wa.js,
+#       fetch via handoff to the WhatsApp Bot); TOSHI_NO_LI=1 blocks linkedin.com (hand off to the LinkedIn bot).
 # v1.0 (Kapil 30-12-2026, app v3.17 rev A): AiSensy WhatsApp connector: get_* = allowed; send_message (1-5 numbers) = auto-send when ON,
 #       else Haan; send_bulk = Kapil's Haan EVERY time (this run only). No delete tool exists.
 # v0.9 (Kapil 16-12-2026): Netlify deploy-site of an EXISTING site runs without a card for the bots Kapil ticked (TOSHI_NETLIFY_DEPLOY=1,
@@ -28,6 +30,18 @@ decide() {
   printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"%s","permissionDecisionReason":"%s"}}\n' "$1" "$2"
   exit 0
 }
+
+# 1f. One owner bot per site (v1.1)
+case "$t" in
+  mcp__playwright__browser_navigate|mcp__playwright__browser_tabs)
+    if [ "$TOSHI_NO_WA" = "1" ] && printf '%s' "$input" | grep -Eiq 'whatsapp\.com'; then
+      decide deny "WhatsApp Web is only for the WhatsApp Bot (Kapil 02-01-2027). Send: node scripts/wa.js send; fetch / read: node chat-app/handoff.js ${TOSHI_WA_BOT:-<whatsapp-bot>} <what to fetch>"
+    fi
+    if [ "$TOSHI_NO_LI" = "1" ] && printf '%s' "$input" | grep -Eiq 'linkedin\.com'; then
+      decide deny "LinkedIn is only for the LinkedIn bot (Kapil 02-01-2027). Hand it off: node chat-app/handoff.js --list"
+    fi
+    ;;
+esac
 
 # 1e. AiSensy (v1.0)
 case "$t" in
